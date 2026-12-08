@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Il cielo dei lampi gamma 1.0 – i lampi gamma di Fermi GBM: guardarli, ascoltarli, capirli
+Il cielo dei lampi gamma 1.1 – i lampi gamma di Fermi GBM: guardarli, ascoltarli, capirli
 © 2026 Edoardo Battistel · licenza BSD-3
 
 Finestra costruita con la libreria comune finestra_comune.py 1.1.

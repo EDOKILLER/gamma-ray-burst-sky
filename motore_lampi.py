@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-motore_lampi.py – calcoli di «Il cielo dei lampi gamma» 1.0 (senza finestra)
+motore_lampi.py – calcoli di «Il cielo dei lampi gamma» 1.1 (senza finestra)
 © 2026 Edoardo Battistel · licenza BSD-3
 
 Dati:
@@ -37,11 +37,11 @@ import numpy as np
 
 import fits_mini
 
-VERSIONE = "1.0"
+VERSIONE = "1.1"
 FIRMA = "© 2026 Edoardo Battistel"
 DATI = Path.home() / "Scrivania" / "Astronomia" / "Lampi_gamma"
 RISULTATI = DATI / "Risultati"
-UA = "Astropy-LampiGamma/1.0 (programma personale)"
+UA = "Astropy-LampiGamma/1.1 (programma personale)"
 TAP = "https://heasarc.gsfc.nasa.gov/xamin/vo/tap/sync"
 FTP = "https://heasarc.gsfc.nasa.gov/FTP/fermi/data/gbm"
 GREINER = "https://www.mpe.mpg.de/~jcg/grbgen.html"

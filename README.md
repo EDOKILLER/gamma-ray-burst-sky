@@ -1,6 +1,6 @@
 # The Gamma-Ray Burst Sky
 
-*Il cielo dei lampi gamma* · version 1.0 (2026-12-08) · © 2026 Edoardo Battistel · BSD 3-Clause
+*Il cielo dei lampi gamma* · version 1.1 (2026-12-08) · © 2026 Edoardo Battistel · BSD 3-Clause
 
 <img src="lampi_gamma.png" width="128" align="right" alt="icon">
 
@@ -22,6 +22,8 @@ Watch, listen to and understand the **gamma-ray bursts** detected by the Fermi G
 ![The flashing sky, map view](docs/img/sky_map.png)
 
 ![Listening to GRB 090510](docs/img/listening.png)
+
+**New in 1.1:** the page lays itself out for the real window size (tested from 1100 × 620 to 1920 × 1000 CSS pixels, including a 1380 × 670 window on a scaled laptop screen): no panel covers another, the controls stay on one line, the sky moves into the free area above the listening panel, and the map ellipse shrinks to fit between the side panels (press H for the full-size map).
 
 ## Results with the real data (catalog of 4 December 2026)
 
