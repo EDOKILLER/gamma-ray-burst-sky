@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 title: "The Gamma-Ray Burst Sky (Il cielo dei lampi gamma)"
-version: "1.1"
+version: "1.2"
 date-released: 2026-12-08
 license: BSD-3-Clause
 repository-code: "https://github.com/EDOKILLER/gamma-ray-burst-sky"
@@ -15,8 +15,11 @@ keywords:
   - sonification
   - isotropy
   - visualization
+  - cosmology
 abstract: >-
   Watch, listen to and understand the gamma-ray bursts detected by the Fermi
   Gamma-ray Burst Monitor since 2008: an animated WebGL sky where every burst
   lights up in its true order and place, sonified light curves of famous bursts,
-  and analysis of the two duration families, isotropy and isotropic energies.
+  and analysis of the two duration families, isotropy with the real Fermi exposure and isotropic energies, a voyage to a
+  burst's host galaxy at true cosmological distance, an MP4 video with sound and an
+  A2 poster.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-motore_lampi.py – calcoli di «Il cielo dei lampi gamma» 1.1 (senza finestra)
+motore_lampi.py – calcoli di «Il cielo dei lampi gamma» 1.2 (senza finestra)
 © 2026 Edoardo Battistel · licenza BSD-3
 
 Dati:
@@ -37,11 +37,11 @@ import numpy as np
 
 import fits_mini
 
-VERSIONE = "1.1"
+VERSIONE = "1.2"
 FIRMA = "© 2026 Edoardo Battistel"
 DATI = Path.home() / "Scrivania" / "Astronomia" / "Lampi_gamma"
 RISULTATI = DATI / "Risultati"
-UA = "Astropy-LampiGamma/1.1 (programma personale)"
+UA = "Astropy-LampiGamma/1.2 (programma personale)"
 TAP = "https://heasarc.gsfc.nasa.gov/xamin/vo/tap/sync"
 FTP = "https://heasarc.gsfc.nasa.gov/FTP/fermi/data/gbm"
 GREINER = "https://www.mpe.mpg.de/~jcg/grbgen.html"
@@ -198,6 +198,7 @@ class Dati:
         self.famosi = {}         # chiave GBM -> dict con file
         self.fonti_mancanti = []
         self.data_catalogo = None
+        self.esposizione = None  # mappa dell'esposizione di Fermi GBM (dalla 1.2)
 
     def riassunto(self):
         r = [f"{self.n} lampi GBM"]
@@ -385,6 +386,16 @@ def carica_tutto(cartella=None, avvisa=print, rete=True, aggiorna=False):
             d.famosi[chiave] = dict(nome=nome, finestra=finestra, durata=durata, testo=testo, **f)
         else:
             d.fonti_mancanti.append(nome)
+    # ---------- esposizione di Fermi (dalla 1.2)
+    try:
+        d.esposizione = carica_esposizione(c, avvisa, rete=rete)
+    except Exception as e:  # noqa: BLE001
+        avvisa(f"esposizione non calcolata ({type(e).__name__}: {str(e)[:100]})")
+    if d.esposizione is None:
+        d.fonti_mancanti.append("esposizione di Fermi")
+    else:
+        avvisa(f"esposizione di Fermi: {len(d.esposizione['giorni'])} giorni campione, GBM acceso il "
+               f"{100 * d.esposizione['acceso']:.1f} % del tempo")
     return d
 
 
@@ -475,45 +486,164 @@ def due_famiglie(d, iterazioni=500):
 
 
 # ================================================================ isotropia
-def isotropia(d, prove=2000, seme=7):
-    """Dipolo |<n>| e quadrupolo (<sin²b> − 1/3, <cos θ> dal centro galattico) contro cieli uniformi.
-    L'esposizione di Fermi GBM è quasi uniforme (scarto ~±10 %, Earth occultation e SAA): qui la si
-    considera uniforme; il risultato si confronta con quanto ci si aspetta dal caso con lo stesso numero di lampi."""
+def _cieli_casuali(n, rng, esposizione=None):
+    """n direzioni casuali: uniformi, oppure distribuite secondo la mappa di esposizione (griglia di 2 gradi)."""
+    if esposizione is None:
+        z = rng.uniform(-1, 1, n)
+        phi = rng.uniform(0, 2 * math.pi, n)
+    else:
+        m = esposizione["mappa"]
+        dec_c, ra_c = esposizione["dec"], esposizione["ra"]
+        area = np.cos(np.radians(dec_c))[:, None] * np.ones_like(m)
+        p = (m * area).ravel()
+        k = rng.choice(p.size, size=n, p=p / p.sum())
+        i, j = np.unravel_index(k, m.shape)
+        z0 = np.sin(np.radians(dec_c[i] - 1)); z1 = np.sin(np.radians(dec_c[i] + 1))
+        z = rng.uniform(np.minimum(z0, z1), np.maximum(z0, z1))
+        phi = np.radians(ra_c[j] + rng.uniform(-1, 1, n))
+    s = np.sqrt(1 - z * z)
+    return np.stack([s * np.cos(phi), s * np.sin(phi), z], 1)
+
+
+def _statistiche(v):
+    g = v @ RG.T
+    return dict(dipolo=float(np.linalg.norm(v.mean(0))),
+                cos_gc=float(g[:, 0].mean()),                          # verso il centro della Galassia
+                sin2b=float((g[:, 2] ** 2).mean() - 1 / 3),             # concentrazione sul piano (negativo) o ai poli
+                sin2dec=float((v[:, 2] ** 2).mean() - 1 / 3))           # poli celesti contro equatore (effetto dell'esposizione)
+
+
+def isotropia(d, prove=2000, seme=7, esposizione="auto"):
+    """Dipolo |<n>| e quadrupoli (<sin²b> − 1/3, <sin²δ> − 1/3, <cos θ> dal centro galattico) contro cieli simulati
+    con lo stesso numero di lampi. Dalla 1.2 i cieli simulati seguono l'ESPOSIZIONE VERA di Fermi GBM (Terra che copre
+    il cielo + spegnimenti nell'Anomalia del Sud Atlantico, da giorni campione della posizione del satellite) se c'è;
+    si calcola anche il confronto con un cielo uniforme."""
+    if esposizione == "auto":
+        esposizione = getattr(d, "esposizione", None)
     ra, de = d.cat["ra"], d.cat["dec"]
     ok = np.isfinite(ra) & np.isfinite(de)
     v = vettore(ra[ok], de[ok])
     n = len(v)
-    l, b = eq_gal(ra[ok], de[ok])
-    g = vettore(l, b)
-    stat = dict(dipolo=float(np.linalg.norm(v.mean(0))),
-                cos_gc=float(g[:, 0].mean()),                        # verso il centro della Galassia
-                sin2b=float((np.sin(np.radians(b)) ** 2).mean() - 1 / 3))   # concentrazione sul piano (negativo) o ai poli
-    rng = np.random.default_rng(seme)
-    sim = {k: [] for k in stat}
-    for _ in range(prove):
-        z = rng.uniform(-1, 1, n)
-        phi = rng.uniform(0, 2 * math.pi, n)
-        s = np.sqrt(1 - z * z)
-        u = np.stack([s * np.cos(phi), s * np.sin(phi), z], 1)
-        sim["dipolo"].append(np.linalg.norm(u.mean(0)))
-        sim["cos_gc"].append(u[:, 0].mean())                     # cielo uniforme: le coordinate non contano
-        sim["sin2b"].append((z * z).mean() - 1 / 3)
-    out = dict(N=n, prove=prove)
-    for k, val in stat.items():
-        a = np.array(sim[k])
-        if k == "dipolo":
-            p = float((a >= val).mean())
-            attesa = float(a.mean())
-            sig = (val - attesa) / a.std()
-        else:
-            attesa = 0.0
-            sig = val / a.std()
-            p = float((np.abs(a) >= abs(val)).mean())
-        out[k] = dict(valore=val, atteso=attesa, dev=float(a.std()), sigma=float(sig), p=p)
+    stat = _statistiche(v)
+    out = dict(N=n, prove=prove, con_esposizione=esposizione is not None)
+    for nome, esp in (("uniforme", None), ("esposizione", esposizione)):
+        if nome == "esposizione" and esp is None:
+            continue
+        rng = np.random.default_rng(seme)
+        sim = {k: [] for k in stat}
+        for _ in range(prove):
+            st = _statistiche(_cieli_casuali(n, rng, esp))
+            for k in stat:
+                sim[k].append(st[k])
+        ris = {}
+        for k, val in stat.items():
+            a = np.array(sim[k])
+            attesa, dev = float(a.mean()), float(a.std())
+            sig = (val - attesa) / dev if dev > 0 else 0.0
+            p = float((a >= val).mean()) if k == "dipolo" else float((np.abs(a - attesa) >= abs(val - attesa)).mean())
+            ris[k] = dict(valore=val, atteso=attesa, dev=dev, sigma=float(sig), p=p)
+        out[nome] = ris
+    # l'esposizione diventa il confronto principale solo con abbastanza giorni campione (con pochi giorni la mappa
+    # conserva la forma dell'orbita di quei giorni e simula un dipolo che non c'è)
+    giorni = len(esposizione.get("giorni", [])) if esposizione is not None else 0
+    out["esposizione_affidabile"] = esposizione is not None and (giorni >= GIORNI_MINIMI or "giorni" not in esposizione)
+    base = out["esposizione"] if out["esposizione_affidabile"] else out["uniforme"]
+    for k in stat:                       # chiavi di primo livello come nella 1.0/1.1 (confronto principale)
+        out[k] = dict(base[k])
     m = v.mean(0)
     out["dipolo"]["ra"] = float(math.degrees(math.atan2(m[1], m[0])) % 360)
     out["dipolo"]["dec"] = float(math.degrees(math.asin(m[2] / max(np.linalg.norm(m), 1e-12))))
     return out
+
+
+# ================================================================ esposizione di Fermi GBM
+GIORNI_MINIMI = 8                        # giorni campione per usare l'esposizione nel confronto principale
+R_TERRA = 6378.137e3                     # m (l'atmosfera assorbe fino a ~100 km: GBM usa ~67 gradi di raggio)
+ESP_DEC = np.arange(-89.0, 90.0, 2.0)
+ESP_RA = np.arange(1.0, 360.0, 2.0)
+
+
+def giorni_campione(anno0=2008, anno1=None):
+    """Due giorni all'anno (15 gennaio e 15 luglio) dal 15/07/2008 all'anno del catalogo."""
+    anno1 = anno1 or time.gmtime().tm_year
+    out = []
+    for a in range(anno0, anno1 + 1):
+        for m in (1, 7):
+            if (a, m) < (2008, 7):
+                continue
+            t = time.mktime((a, m, 15, 12, 0, 0, 0, 0, 0)) - time.timezone
+            if t < time.time() - 5 * 86400:
+                out.append(f"{a:04d}-{m:02d}-15")
+    return out
+
+
+def esposizione_giorno(percorso, passo=30):
+    """Mappa di esposizione di un giorno (frazione del tempo in cui ogni punto del cielo è visibile e GBM è acceso)."""
+    _, d = fits_mini.estensione(fits_mini.leggi(percorso), "GLAST POS HIST")
+    idx = np.arange(0, len(d["SCLK_UTC"]), passo)
+    pos = np.stack([d["POS_X"][idx], d["POS_Y"][idx], d["POS_Z"][idx]], 1).astype(float)
+    r = np.linalg.norm(pos, axis=1)
+    acceso = (d["FLAGS"][idx].astype(int) & 2) == 0                   # bit 1 = Anomalia del Sud Atlantico
+    terra = -pos / r[:, None]
+    coseno_bordo = np.cos(np.arcsin(np.clip((R_TERRA + 100e3) / r, 0, 1)))   # bordo della Terra + 100 km di atmosfera
+    RA, DE = np.meshgrid(np.radians(ESP_RA), np.radians(ESP_DEC))
+    cielo = np.stack([np.cos(DE) * np.cos(RA), np.cos(DE) * np.sin(RA), np.sin(DE)], -1).reshape(-1, 3)
+    visibile = np.zeros(len(cielo))
+    for k in range(0, len(idx), 500):                                  # a blocchi (memoria)
+        c = cielo @ terra[k:k + 500].T
+        visibile += ((c < coseno_bordo[k:k + 500][None, :]) & acceso[k:k + 500][None, :]).sum(1)
+    return (visibile / len(idx)).reshape(len(ESP_DEC), len(ESP_RA)), float(acceso.mean())
+
+
+def carica_esposizione(cartella, avvisa=print, rete=True, massimo=None):
+    """Esposizione media di tutta la missione dai giorni campione. Ogni giorno: scarica il poshist (9 MB), lo riduce
+    a una mappa salvata in esposizione/mappa_AAMMGG.npz e cancella il file grande. Senza rete usa le mappe già fatte
+    (e i poshist che ci sono, anche quello della prova di rete)."""
+    c = Path(cartella)
+    cart = c / "esposizione"
+    cart.mkdir(parents=True, exist_ok=True)
+    # poshist già presenti (prova di rete): si trasformano in mappe
+    for p in sorted((c / "poshist").glob("glg_poshist_all_*.fit")) + sorted(cart.glob("glg_poshist_all_*.fit")):
+        aammgg = p.name.split("_")[3]
+        dest = cart / f"mappa_{aammgg}.npz"
+        if not dest.exists():
+            try:
+                m, f = esposizione_giorno(p)
+                np.savez_compressed(dest, mappa=m.astype(np.float32), acceso=f)
+            except Exception as e:  # noqa: BLE001
+                avvisa(f"poshist {p.name} non letto ({type(e).__name__})")
+    if rete:
+        giorni = giorni_campione()
+        mancanti = [g for g in giorni if not (cart / f"mappa_{g[2:4]}{g[5:7]}{g[8:10]}.npz").exists()]
+        if massimo is not None:
+            mancanti = mancanti[:massimo]
+        for k, g in enumerate(mancanti):
+            a, m, gg = g.split("-")
+            url = f"{FTP}/daily/{a}/{m}/{gg}/current/"
+            try:
+                elenco = _richiesta(url, 60).decode("utf-8", "replace")
+                nomi = sorted(set(re.findall(r'href="(glg_poshist_all_[^"]+\.fit)"', elenco)))
+                if not nomi:
+                    avvisa(f"esposizione {g}: nessun poshist")
+                    continue
+                avvisa(f"esposizione: giorno {k + 1} di {len(mancanti)} ({g})…")
+                p = _scarica(url + nomi[-1], cart / nomi[-1], lambda *_: None, timeout=240)
+                mm, f = esposizione_giorno(p)
+                np.savez_compressed(cart / f"mappa_{a[2:]}{m}{gg}.npz", mappa=mm.astype(np.float32), acceso=f)
+                p.unlink()
+            except Exception as e:  # noqa: BLE001
+                avvisa(f"esposizione {g}: non scaricata ({type(e).__name__}: {str(e)[:80]})")
+    mappe = sorted(cart.glob("mappa_*.npz"))
+    if not mappe:
+        return None
+    tot = None
+    acceso = []
+    for p in mappe:
+        with np.load(p) as z:
+            tot = z["mappa"].astype(float) if tot is None else tot + z["mappa"]
+            acceso.append(float(z["acceso"]))
+    media = tot / len(mappe)
+    return dict(mappa=media, dec=ESP_DEC, ra=ESP_RA, giorni=[p.stem[6:] for p in mappe], acceso=float(np.mean(acceso)))
 
 
 # ================================================================ energia
@@ -726,7 +856,7 @@ def potenza(x, cifre=2):
 
 def _virgole(testo):
     """Numeri decimali con la virgola (solo testi italiani)."""
-    return re.sub(r"(?<![\w-])(\d+)\.(\d+)(?![\w-])", r"\1,\2", testo)
+    return re.sub(r"(?<![\w.])(\d+)\.(\d+)(?![\w.])", r"\1,\2", testo)
 
 
 def testo_risultati(d, ris, lingua="it"):
@@ -745,6 +875,15 @@ def testo_risultati(d, ris, lingua="it"):
                  f"{dp['dev']:.3f}); verso il centro della Galassia {iso['cos_gc']['valore']:+.3f} ({iso['cos_gc']['sigma']:+.1f} σ); "
                  f"concentrazione sul piano della Via Lattea {iso['sin2b']['valore']:+.3f} ({iso['sin2b']['sigma']:+.1f} σ). "
                  f"Nessuna direzione preferita: i lampi vengono da lontanissimo, non dalla nostra Galassia.")
+        if iso.get("con_esposizione") and d.esposizione is not None:
+            e = d.esposizione
+            u, x = iso["uniforme"]["sin2dec"], iso["esposizione"]["sin2dec"]
+            prov = "" if iso.get("esposizione_affidabile") else " – PROVVISORIA, troppo pochi giorni: il confronto principale qui sopra usa un cielo uniforme"
+            r.append(f"Esposizione vera di Fermi{prov} ({len(e['giorni'])} giorni campione: la Terra copre un disco di ~67 gradi "
+                     f"e nell'Anomalia del Sud Atlantico GBM si spegne; acceso il {100 * e['acceso']:.1f} % del tempo): "
+                     f"i poli celesti sono un po' più esposti dell'equatore. Eccesso di lampi verso i poli misurato "
+                     f"{x['valore']:+.4f} ({u['sigma']:+.1f} σ rispetto a un cielo uniforme), atteso dall'esposizione "
+                     f"{x['atteso']:+.4f} ± {x['dev']:.4f} ({x['sigma']:+.1f} σ).")
         if en:
             m = max(en, key=lambda e: e["Eiso"])
             r.append(f"{len(en)} lampi con redshift e fluenza: il più energetico è {m['greiner']} (z = {m['z']:g}) con "
@@ -758,7 +897,17 @@ def testo_risultati(d, ris, lingua="it"):
         dp = iso["dipolo"]
         r.append(f"Isotropy: dipole |<n>| = {dp['valore']:.3f} (isotropic expectation {dp['atteso']:.3f} ± {dp['dev']:.3f}); "
                  f"<cos θ_GC> = {iso['cos_gc']['valore']:+.3f} ({iso['cos_gc']['sigma']:+.1f} σ); <sin² b> − 1/3 = "
-                 f"{iso['sin2b']['valore']:+.3f} ({iso['sin2b']['sigma']:+.1f} σ). Uniform exposure assumed.")
+                 f"{iso['sin2b']['valore']:+.3f} ({iso['sin2b']['sigma']:+.1f} σ)" +
+                 (" (random skies drawn from the Fermi GBM exposure map)." if iso.get("esposizione_affidabile") else
+                  ". Uniform exposure assumed."))
+        if iso.get("con_esposizione") and d.esposizione is not None:
+            e = d.esposizione
+            u, x = iso["uniforme"]["sin2dec"], iso["esposizione"]["sin2dec"]
+            prov = "" if iso.get("esposizione_affidabile") else " (PRELIMINARY: too few days; the main comparison above assumes an isotropic sky)"
+            r.append(f"Fermi GBM exposure{prov} from {len(e['giorni'])} sample days of spacecraft position (Earth occultation "
+                     f"with a 100 km atmosphere, SAA off-time; live fraction {100 * e['acceso']:.1f} %): "
+                     f"<sin² δ> − 1/3 = {x['valore']:+.4f} ({u['sigma']:+.1f} σ vs isotropic), expected from exposure "
+                     f"{x['atteso']:+.4f} ± {x['dev']:.4f} ({x['sigma']:+.1f} σ).")
         if en:
             m = max(en, key=lambda e: e["Eiso"])
             r.append(f"{len(en)} bursts with redshift: highest E_iso {m['greiner']} (z = {m['z']:g}), {m['Eiso']:.2g} erg "
@@ -777,6 +926,389 @@ def testo_risultati(d, ris, lingua="it"):
     else:
         r.append("Note: the catalog fluence of GRB 221009A is underestimated (instrumental saturation).")
     return "\n".join(r)
+
+
+# ================================================================ video «anni di lampi gamma in 2 minuti» (1.2)
+VIDEO_W, VIDEO_H, VIDEO_FPS = 1280, 720, 30
+VIDEO_SECONDI, VIDEO_CODA = 120.0, 12.0            # durata totale e secondi finali col cielo completo
+_FAMOSI_BREVI = {
+    "bn221009553": "il più luminoso mai visto: il «BOAT»",
+    "bn130427324": "il più luminoso fino al 2022",
+    "bn080916009": "uno dei più energetici: luce partita 12 miliardi di anni fa",
+    "bn090510016": "due stelle di neutroni che si fondono",
+    "bn170817529": "visto insieme a un'onda gravitazionale",
+}
+
+
+def _carattere_pil(dim, grassetto=False):
+    from PIL import ImageFont
+    import matplotlib
+    nome = "DejaVuSans-Bold.ttf" if grassetto else "DejaVuSans.ttf"
+    try:
+        return ImageFont.truetype(str(Path(matplotlib.get_data_path()) / "fonts" / "ttf" / nome), dim)
+    except OSError:
+        return ImageFont.load_default()
+
+
+def _mollweide_inversa(x, y):
+    """x in [-2√2, 2√2], y in [-√2, √2] -> (ra, dec) in gradi, NaN fuori dall'ellisse (est a sinistra)."""
+    r2 = math.sqrt(2)
+    dentro = (x / (2 * r2)) ** 2 + (y / r2) ** 2 <= 1
+    th = np.arcsin(np.clip(y / r2, -1, 1))
+    dec = np.degrees(np.arcsin(np.clip((2 * th + np.sin(2 * th)) / math.pi, -1, 1)))
+    lon = math.pi * x / (2 * r2 * np.cos(th) + 1e-12)
+    ra = np.degrees(-lon) % 360
+    return np.where(dentro, ra, np.nan), np.where(dentro, dec, np.nan)
+
+
+def _mollweide_diretta(ra, dec):
+    lam = -np.radians((np.asarray(ra, float) + 180) % 360 - 180)
+    phi = np.radians(np.asarray(dec, float))
+    th = phi.copy()
+    for _ in range(12):
+        f = 2 * th + np.sin(2 * th) - math.pi * np.sin(phi)
+        th = th - f / (2 + 2 * np.cos(2 * th) + 1e-12)
+    return 2 * math.sqrt(2) / math.pi * lam * np.cos(th), math.sqrt(2) * np.sin(th)
+
+
+def _sfondo_cielo(w, h, cx, cy, ax, ay):
+    """Ellisse di Mollweide con la Via Lattea come una nebbia chiara e la griglia (array RGB uint8)."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(float)
+    X = (xx - cx) / ax * 2 * math.sqrt(2)
+    Y = -(yy - cy) / ay * math.sqrt(2)
+    ra, dec = _mollweide_inversa(X, Y)
+    dentro = np.isfinite(ra)
+    img = np.zeros((h, w, 3), float)
+    img[:] = (2, 4, 12)
+    v = vettore(np.nan_to_num(ra), np.nan_to_num(dec)) @ RG.T
+    b = np.degrees(np.arcsin(np.clip(v[..., 2], -1, 1)))
+    l = np.degrees(np.arctan2(v[..., 1], v[..., 0])) % 360
+    dl = np.minimum(l, 360 - l)
+    via = np.exp(-np.abs(b) / 6) * (0.45 + 0.55 * np.exp(-dl / 70)) + 0.5 * np.exp(-(b / 3) ** 2 - (dl / 25) ** 2)
+    rng = np.random.default_rng(3)
+    via *= 0.85 + 0.3 * rng.random(via.shape) ** 3
+    base = np.stack([8 + 4 * Y * 0, 12 + 0 * Y, 34 + 0 * Y], -1)
+    cielo = base + via[..., None] * np.array([70, 74, 92])
+    img[dentro] = cielo[dentro]
+    # griglia: meridiani ogni 30°, paralleli ogni 30°
+    g = dentro & ((np.abs(((ra + 15) % 30) - 15) < 0.35) | (np.abs(((dec + 15) % 30) - 15) < 0.35))
+    img[g] = img[g] * 0.6 + np.array([60, 72, 100]) * 0.4
+    # bordo
+    r = (X / (2 * math.sqrt(2))) ** 2 + (Y / math.sqrt(2)) ** 2
+    bordo = (r > 0.985) & (r < 1.0)
+    img[bordo] = (90, 105, 140)
+    # stelline di sfondo fuori dall'ellisse
+    n = 500
+    px, py = rng.integers(0, w, n), rng.integers(0, h, n)
+    fuori = ~dentro[py, px]
+    img[py[fuori], px[fuori]] = rng.integers(60, 160, (fuori.sum(), 1))
+    return np.clip(img, 0, 255).astype(np.uint8)
+
+
+def _audio_video(eventi, durata, f_s=44100):
+    """Un rintocco per lampo su una scala pentatonica: corti acuti e brevi (campanella), lunghi gravi e lenti;
+    volume dalla fluenza; i lampi famosi suonano un accordo lungo."""
+    n = int(durata * f_s)
+    out = np.zeros(n)
+    rng = np.random.default_rng(5)
+    penta = [0, 3, 5, 7, 10]
+    for t, corto, forza, famoso in eventi:
+        k0 = int(t * f_s)
+        if k0 >= n:
+            continue
+        if famoso:
+            f0, tau, lung, a = 220.0, 2.0, 6.0, 0.55
+        elif corto:
+            f0 = 1760 * 2 ** ((penta[rng.integers(0, 5)] + 12 * rng.integers(0, 2)) / 12)
+            tau, lung, a = 0.07, 0.35, 0.03 + 0.09 * forza
+        else:
+            f0 = 220 * 2 ** ((penta[rng.integers(0, 5)] + 12 * rng.integers(0, 2)) / 12)
+            tau, lung, a = 0.3, 1.2, 0.02 + 0.08 * forza
+        m = min(n - k0, int(lung * f_s))
+        tt = np.arange(m) / f_s
+        env = np.exp(-tt / tau) * np.minimum(1, tt / 0.004)
+        onda = np.sin(2 * math.pi * f0 * tt) + 0.3 * np.sin(2 * math.pi * 2.0 * f0 * tt) * np.exp(-tt / (tau / 2))
+        if famoso:
+            onda = sum(np.sin(2 * math.pi * f0 * r * tt) * g for r, g in ((1, 1), (1.5, 0.7), (2, 0.5), (3, 0.25)))
+        out[k0:k0 + m] += a * env * onda
+    tt = np.arange(n) / f_s
+    pad = sum(np.sin(2 * math.pi * f * tt + 0.3 * np.sin(2 * math.pi * 0.05 * tt * (i + 1))) for i, f in enumerate((55, 82.4, 110, 164.8)))
+    pad *= 0.03 * (0.6 + 0.4 * np.sin(2 * math.pi * tt / 23) ** 2)
+    sfuma = np.clip(np.minimum(tt / 3, (durata - tt) / 4), 0, 1)
+    out = (out + pad) * sfuma
+    rms = np.sqrt(np.mean(out ** 2)) + 1e-12
+    out *= 0.12 / rms                                   # circa -18 dB efficaci
+    out = np.tanh(out * 1.2) / 1.2
+    return (np.clip(out, -0.98, 0.98) * 32767).astype(np.int16), f_s
+
+
+def crea_video(d, ris, uscita, avvisa=print, ambiente=None, secondi=None, fps=None, w=None, h=None):
+    """Crea «N anni di lampi gamma in 2 minuti» (MP4 H.264 + AAC) con ffmpeg. Restituisce il percorso."""
+    import subprocess
+    import shutil
+    import tempfile
+    import wave
+    from PIL import Image, ImageDraw
+    w, h = w or VIDEO_W, h or VIDEO_H
+    fps = fps or VIDEO_FPS
+    durata = secondi or VIDEO_SECONDI
+    coda = min(VIDEO_CODA, durata * 0.1)
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("manca ffmpeg (sudo apt install ffmpeg)")
+    uscita = Path(uscita)
+    uscita.parent.mkdir(parents=True, exist_ok=True)
+    c = d.cat
+    t = np.asarray(d.t_unix, float)
+    ordine = np.argsort(t)
+    t0, t1 = t[ordine[0]], t[ordine[-1]]
+    anni = (t1 - t0) / 86400 / 365.25
+    t_vid = (t - t0) / (t1 - t0) * (durata - coda - 1.0) + 0.5        # secondo del video in cui appare ogni lampo
+    corti = c["t90"] < 2
+    fl = np.nan_to_num(np.log10(np.clip(c["fluence"], 1e-9, None)), nan=-7)
+    forza = np.clip((fl + 7.3) / 4.3, 0, 1)
+    famosi = {d.indice(k): k for k, *_ in FAMOSI if d.indice(k) is not None}
+    # geometria
+    cx, cy = w / 2, h * 0.55
+    ax, ay = w * 0.46, w * 0.23
+    if 2 * ay > h * 0.8:
+        ay = h * 0.4
+        ax = ay * 2
+    X, Y = _mollweide_diretta(c["ra"], c["dec"])
+    px = cx + X / (2 * math.sqrt(2)) * ax
+    py = cy - Y / math.sqrt(2) * ay
+    avvisa("video: preparo lo sfondo del cielo…")
+    sfondo = Image.fromarray(_sfondo_cielo(w, h, cx, cy, ax, ay)).convert("RGBA")
+    scala = w / 1280
+    F_T, F_G, F_P, F_N = (_carattere_pil(int(sz * scala), b) for sz, b in ((30, True), (46, True), (18, False), (22, True)))
+    titolo = f"{anni:.0f} anni di lampi gamma in " + (f"{durata / 60:.0f} minuti" if durata >= 90 else f"{durata:.0f} secondi")
+    # audio
+    avvisa("video: compongo il suono…")
+    eventi = [(t_vid[i], bool(corti[i]), float(forza[i]), i in famosi) for i in ordine]
+    pcm, f_s = _audio_video(eventi, durata)
+    tmp = Path(tempfile.mkdtemp(prefix="lampi_video_"))
+    wav = tmp / "suono.wav"
+    with wave.open(str(wav), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(f_s)
+        f.writeframes(pcm.tobytes())
+    cmd = [ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps),
+           "-i", "-", "-i", str(wav), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+           "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-shortest", str(uscita)]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, env=ambiente)
+    fermi = Image.new("RGBA", (w, h), (0, 0, 0, 0))           # i lampi già «posati»
+    df = ImageDraw.Draw(fermi)
+    posati = 0
+    n_fot = int(durata * fps)
+    BAGLIORE = 1.2                                          # secondi del bagliore di ogni lampo
+    didascalia = None
+    seq = ordine
+    try:
+        for k in range(n_fot):
+            ts = k / fps
+            # posa i lampi il cui bagliore è finito
+            while posati < len(seq) and t_vid[seq[posati]] + BAGLIORE <= ts:
+                i = seq[posati]
+                r = (1.3 + 2.6 * forza[i]) * scala
+                col = (56, 189, 248, 200) if corti[i] else (251, 146, 60, 170)
+                df.ellipse([px[i] - r, py[i] - r, px[i] + r, py[i] + r], fill=col)
+                posati += 1
+            img = Image.alpha_composite(sfondo, fermi)
+            sopra = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            ds = ImageDraw.Draw(sopra)
+            j = posati
+            n_visti = int(np.searchsorted(t_vid[seq], ts, side="right"))
+            while j < n_visti:
+                i = seq[j]
+                a = (ts - t_vid[i]) / BAGLIORE
+                if 0 <= a <= 1:
+                    R = (4 + 26 * forza[i] + (30 if i in famosi else 0)) * scala * (0.3 + 0.7 * a ** 0.5)
+                    lum = int(255 * (1 - a) ** 1.5)
+                    base = (125, 211, 252) if corti[i] else (253, 186, 116)
+                    for q, f in ((1.0, 0.25), (0.55, 0.55), (0.22, 1.0)):
+                        ds.ellipse([px[i] - R * q, py[i] - R * q, px[i] + R * q, py[i] + R * q], fill=base + (int(lum * f),))
+                    ds.ellipse([px[i] - R, py[i] - R, px[i] + R, py[i] + R], outline=(255, 255, 255, lum // 2), width=max(1, int(2 * scala)))
+                    if i in famosi and a < 0.05:
+                        didascalia = (i, ts)
+                j += 1
+            img = Image.alpha_composite(img, sopra)
+            dr = ImageDraw.Draw(img)
+            # testi
+            frac = min(1, max(0, (ts - 0.5) / (durata - coda - 1.0)))
+            t_ora = t0 + frac * (t1 - t0)
+            data = time.strftime("%Y-%m", time.gmtime(t_ora))
+            mesi = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre",
+                    "ottobre", "novembre", "dicembre"]
+            data_t = f"{mesi[int(data[5:]) - 1]} {data[:4]}"
+            dr.text((30 * scala, 22 * scala), titolo, font=F_T, fill=(241, 245, 249))
+            dr.text((30 * scala, 62 * scala), "Fermi GBM · ogni punto è un lampo: azzurro corto, arancione lungo",
+                    font=F_P, fill=(148, 163, 184))
+            dr.text((w - 30 * scala, 18 * scala), data_t, font=F_G, fill=(253, 230, 138), anchor="ra")
+            dr.text((w - 30 * scala, 74 * scala), f"{n_visti} lampi", font=F_N, fill=(226, 232, 240), anchor="ra")
+            # barra del tempo
+            by = h - 18 * scala
+            dr.rectangle([30 * scala, by, w - 30 * scala, by + 4 * scala], fill=(51, 65, 85))
+            dr.rectangle([30 * scala, by, 30 * scala + frac * (w - 60 * scala), by + 4 * scala], fill=(251, 146, 60))
+            if didascalia and ts - didascalia[1] < 3.5:
+                i = didascalia[0]
+                nome = next(x[1] for x in FAMOSI if x[0] == famosi[i])
+                testo = f"{nome}: {_FAMOSI_BREVI.get(famosi[i], '')}"
+                al = int(255 * min(1, (3.5 - (ts - didascalia[1])) / 0.6))
+                xx = min(max(px[i] + 22 * scala, 20 * scala), w - 20 * scala - dr.textlength(testo, font=F_P))
+                yy = min(py[i] + 14 * scala, h - 60 * scala)
+                dr.text((xx, yy), testo, font=F_P, fill=(253, 230, 138, al), stroke_width=2, stroke_fill=(2, 4, 12))
+            if ts > durata - coda + 0.5:
+                al = int(255 * min(1, (ts - (durata - coda + 0.5)) / 1.5))
+                riquadro = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                dq = ImageDraw.Draw(riquadro)
+                giorni = (t1 - t0) / 86400 / len(seq)
+                righe = [f"{len(seq)} lampi in {anni:.0f} anni: quasi uno ogni {giorni * 24:.0f} ore",
+                         "da ogni direzione del cielo, non dalla nostra Galassia",
+                         f"il più lontano: luce partita {tempo_luce(np.nanmax(d.z)):.1f} miliardi di anni fa".replace(".", ",")]
+                yy = h * 0.5 - 70 * scala
+                dq.rounded_rectangle([w * 0.18, yy - 24 * scala, w * 0.82, yy + 130 * scala], 14 * scala, fill=(2, 6, 23, int(al * 0.78)))
+                for q, rr in enumerate(righe):
+                    dq.text((w / 2, yy + q * 38 * scala), rr, font=F_N if q == 0 else F_P, fill=(241, 245, 249, al), anchor="ma")
+                img = Image.alpha_composite(img, riquadro)
+            proc.stdin.write(img.convert("RGB").tobytes())
+            if k % (fps * 10) == 0:
+                avvisa(f"video: {100 * k / n_fot:.0f} %")
+        proc.stdin.close()
+        err = proc.stderr.read().decode(errors="replace")
+        if proc.wait() != 0:
+            raise RuntimeError("ffmpeg: " + err[-400:])
+    except BrokenPipeError:
+        err = proc.stderr.read().decode(errors="replace")
+        proc.wait()
+        raise RuntimeError("ffmpeg si è fermato: " + err[-400:])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    avvisa(f"video pronto: {uscita.name}")
+    return uscita
+
+
+# ================================================================ poster in inglese (1.2)
+FAMOSI_EN = {
+    "bn221009553": "The BOAT – brightest of all time (9 Oct 2022). It saturated Fermi's detectors.",
+    "bn130427324": "Brightest before 2022 (27 Apr 2013); a nearby long burst.",
+    "bn080916009": "Among the most energetic ever (16 Sep 2008); its light left when the Universe was 1.4 billion years old.",
+    "bn090510016": "A short burst: two neutron stars merging, all over in under a second.",
+    "bn170817529": "First burst seen with a gravitational wave (GW170817): a neutron-star merger in NGC 4993.",
+}
+
+
+def crea_poster(d, ris, cartella, avvisa=print):
+    """Poster A2 in inglese (PDF vettoriale + PNG a 150 dpi). Restituisce [pdf, png]."""
+    import matplotlib
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    cartella = Path(cartella)
+    cartella.mkdir(parents=True, exist_ok=True)
+    c = d.cat
+    f, en = ris["famiglie"], ris["energie"]
+    t = np.asarray(d.t_unix, float)
+    anni = (np.nanmax(t) - np.nanmin(t)) / 86400 / 365.25
+    BG, TX, GR = "#030712", "#f1f5f9", "#94a3b8"
+    stile = {"font.size": 13, "text.color": TX, "axes.labelcolor": TX, "xtick.color": GR, "ytick.color": GR,
+             "axes.edgecolor": "#334155", "axes.facecolor": BG, "figure.facecolor": BG, "legend.facecolor": "#0f172a",
+             "legend.edgecolor": "#334155", "legend.labelcolor": TX, "axes.titlecolor": TX}
+    avvisa("poster: disegno…")
+    with matplotlib.rc_context(stile):
+        fig = Figure(figsize=(16.54, 23.39))                    # A2 verticale
+        FigureCanvasAgg(fig)
+        fig.text(0.05, 0.965, "THE GAMMA-RAY BURST SKY", fontsize=58, weight="bold", color=TX, va="top")
+        fig.text(0.05, 0.925, f"{anni:.0f} years of the most powerful explosions in the Universe, seen by NASA's Fermi Gamma-ray Burst Monitor",
+                 fontsize=19, color=GR, va="top")
+        # cielo
+        ax = fig.add_axes([0.04, 0.60, 0.92, 0.31], projection="mollweide")
+        ax.set_facecolor("#0b1224")
+        ax.grid(True, color="#334155", lw=0.6)
+        ax.set_xticklabels([])
+        ax.set_yticklabels([])
+        _piano_galattico(ax, color="#e2e8f0", lw=1.4, alpha=0.6)
+        fl = np.nan_to_num(np.log10(np.clip(c["fluence"], 1e-9, None)), nan=-7)
+        s = 2 + 3.2 * np.clip(fl + 7, 0, 6) ** 1.7
+        corti = c["t90"] < 2
+        for m, col, mn, al in ((~corti, "#fb923c", 0, 0.55), (corti, "#38bdf8", 7, 0.9)):
+            ax.scatter(_mollweide_x(c["ra"][m]), np.radians(c["dec"][m]), s=np.maximum(s[m], mn), c=col, alpha=al, edgecolor="none")
+        for chiave, nome, *_ in FAMOSI:
+            i = d.indice(chiave)
+            if i is not None:
+                ax.scatter(_mollweide_x(c["ra"][i]), np.radians(c["dec"][i]), s=260, facecolor="none", edgecolor="#fde68a", lw=1.6)
+                ax.text(_mollweide_x(c["ra"][i]), math.radians(c["dec"][i]) + 0.09, nome, color="#fde68a", fontsize=13,
+                        ha="center", weight="bold")
+        fig.text(0.5, 0.592, f"Every dot is one burst ({d.n} in all) – size shows how much energy reached us. "
+                 "Blue: short bursts. Orange: long bursts. Grey line: the plane of our Milky Way.",
+                 ha="center", fontsize=14, color=GR)
+        # numeri grandi
+        giorni = (np.nanmax(t) - np.nanmin(t)) / 86400 / d.n
+        zmax = np.nanmax(d.z)
+        m = max(en, key=lambda e: e["Eiso"]) if en else None
+        numeri = [(f"{d.n:,}", "bursts detected"), (f"1 every {giorni * 24:.0f} h", "on average"),
+                  (f"{tempo_luce(zmax):.1f} billion yr", f"light travel time of the farthest (z = {zmax:.2f})")]
+        if m:
+            numeri.append((f"{m['msun']:.1f} Suns", f"turned into energy by GRB {m['greiner']} (if isotropic)"))
+        for q, (gr, pic) in enumerate(numeri):
+            x = 0.05 + q * 0.235
+            fig.text(x, 0.555, gr, fontsize=34, weight="bold", color="#fde68a", va="top")
+            fig.text(x, 0.527, pic, fontsize=13, color=GR, va="top", wrap=True)
+        # durate ed energia
+        sf = fig.add_axes([0.07, 0.30, 0.40, 0.18])
+        x = f["x"]
+        bordi = np.arange(-2.25, 3.26, 0.1)
+        sf.hist(x, bordi, color="#475569", alpha=0.8)
+        xs = np.linspace(-2.3, 3.3, 600)
+        for k, (col, nome) in enumerate((("#38bdf8", "short"), ("#fb923c", "long"))):
+            y = f["N"] * 0.1 * f["w"][k] / (f["sigma"][k] * math.sqrt(2 * math.pi)) * np.exp(-0.5 * ((xs - f["mu"][k]) / f["sigma"][k]) ** 2)
+            sf.plot(xs, y, color=col, lw=2.5, label=f"{nome}: around {f['centri_s'][k]:.2g} s ({100 * f['w'][k]:.0f} %)")
+        sf.set_xticks(range(-2, 4))
+        sf.set_xticklabels(["0.01", "0.1", "1", "10", "100", "1000"])
+        sf.set_xlabel("duration (seconds)")
+        sf.set_ylabel("number of bursts")
+        sf.legend(loc="upper left", fontsize=12)
+        sf.set_title("TWO KINDS OF BURST", loc="left", fontsize=20, weight="bold", pad=12)
+        fig.text(0.07, 0.255, "Short bursts (blue) come from two neutron stars merging.\nLong bursts (orange) from a giant "
+                 "star collapsing into a black hole.", fontsize=13, color=GR, va="top")
+        se = fig.add_axes([0.56, 0.30, 0.38, 0.18])
+        if en:
+            z = np.array([e["z"] for e in en])
+            E = np.array([e["msun"] for e in en])
+            cc = np.array([e["t90"] < 2 for e in en])
+            se.scatter(z[~cc], E[~cc], s=30, c="#fb923c", alpha=0.85, edgecolor="none")
+            se.scatter(z[cc], E[cc], s=40, c="#38bdf8", alpha=0.9, edgecolor="none")
+            for e in en:
+                nome = next((x[1] for x in FAMOSI if "GRB" + x[0][2:] == e["nome"]), None)
+                if nome:
+                    se.annotate(nome, (e["z"], e["msun"]), xytext=(-8, 8) if "090510" in nome else (7, 4), textcoords="offset points",
+                                fontsize=11, color="#fde68a", ha="right" if "090510" in nome else "left")
+                    se.plot(e["z"], e["msun"], "o", mfc="none", mec="#fde68a", ms=10)
+            se.set_xscale("log")
+            se.set_yscale("log")
+        se.set_xlabel("redshift (farther →)")
+        se.set_ylabel("energy (Suns turned into light)")
+        se.set_title("HOW MUCH ENERGY", loc="left", fontsize=20, weight="bold", pad=12)
+        fig.text(0.56, 0.255, f"{len(en)} bursts with a measured distance. A few seconds of a burst outshine\n"
+                 "everything the Sun will emit in its 10-billion-year life.", fontsize=13, color=GR, va="top")
+        # lampi famosi
+        fig.text(0.05, 0.205, "FAMOUS BURSTS", fontsize=20, weight="bold", color=TX)
+        for q, (chiave, nome, *_r) in enumerate(FAMOSI):
+            y = 0.188 - q * 0.025
+            fig.text(0.05, y, nome, fontsize=15, weight="bold", color="#fde68a", va="top")
+            fig.text(0.19, y, FAMOSI_EN.get(chiave, ""), fontsize=13, color=TX, va="top")
+        iso = ris["isotropia"]
+        fig.text(0.05, 0.045, f"They come from every direction: no excess towards the Milky Way "
+                 f"({iso['sin2b']['sigma']:+.1f} σ) – they are far beyond our Galaxy, in other galaxies across the Universe.",
+                 fontsize=13, color=GR)
+        fig.text(0.05, 0.022, "Data: Fermi GBM Burst Catalog (NASA HEASARC) · redshifts: J. Greiner, MPE Garching · "
+                 "cosmology ΛCDM, H₀ = 67.7, Ωm = 0.31", fontsize=11, color="#64748b")
+        fig.text(0.95, 0.022, f"Il cielo dei lampi gamma {VERSIONE} · {FIRMA}", fontsize=11, color="#64748b", ha="right")
+        pdf = cartella / "gamma_ray_burst_poster_A2.pdf"
+        png = cartella / "gamma_ray_burst_poster_A2.png"
+        fig.savefig(pdf)
+        fig.savefig(png, dpi=150)
+    avvisa("poster pronto")
+    return [pdf, png]
 
 
 # ================================================================ pagina
@@ -962,6 +1494,37 @@ def disegna_energia(fig, d, ris):
     ax.legend(fontsize="small", loc="lower right")
 
 
+def disegna_esposizione(fig, d, ris):
+    e = d.esposizione
+    if e is None:
+        fig.text(0.5, 0.5, "exposure map not available (no Fermi position files)", ha="center")
+        return
+    gs = fig.add_gridspec(1, 2, width_ratios=[2.2, 1])
+    ax = fig.add_subplot(gs[0], projection="mollweide")
+    RA, DE = np.meshgrid(np.radians(e["ra"]), np.radians(e["dec"]))
+    x = _mollweide_x(e["ra"])
+    ordine = np.argsort(x)
+    m = e["mappa"] / np.average(e["mappa"], weights=np.cos(DE))
+    pc = ax.pcolormesh(x[ordine], np.radians(e["dec"]), m[:, ordine], cmap="cividis", shading="auto")
+    _griglia_mollweide(ax)
+    _piano_galattico(ax, color="w", lw=0.6, alpha=0.6)
+    fig.colorbar(pc, ax=ax, orientation="horizontal", shrink=0.6, pad=0.06, label="relative exposure")
+    ax.set_title(f"Fermi GBM sky exposure ({len(e['giorni'])} sample days: Earth occultation + SAA)", fontsize="medium")
+    ax2 = fig.add_subplot(gs[1])
+    de = d.cat["dec"][np.isfinite(d.cat["dec"])]
+    bordi = np.linspace(-1, 1, 11)
+    n, _ = np.histogram(np.sin(np.radians(de)), bordi)
+    cen = 0.5 * (bordi[1:] + bordi[:-1])
+    ax2.errorbar(cen, n, yerr=np.sqrt(n), fmt="o", color="#b45309", label="GBM bursts")
+    ax2.axhline(len(de) / 10, color="#64748b", ls=":", label="uniform sky")
+    prof = np.interp(np.degrees(np.arcsin(cen)), e["dec"], e["mappa"].mean(1))
+    ax2.plot(cen, len(de) / 10 * prof / prof.mean(), color="#1d4ed8", label="expected from exposure")
+    ax2.set_xlabel("sin(declination)")
+    ax2.set_ylabel("bursts per band of equal area")
+    ax2.legend(fontsize="small")
+    ax2.set_title("More bursts towards the celestial poles?", fontsize="medium")
+
+
 def disegna_lampo(fig, d, ris, chiave):
     if chiave not in d.famosi:
         fig.text(0.5, 0.5, "light curve not available", ha="center")
@@ -1001,7 +1564,7 @@ def salva_scheda(d, ris, cartella):
     file = []
     pdf_p = cartella / "gamma_ray_burst_sky.pdf"
     pagine = [("sky", disegna_cielo), ("durations", disegna_durate), ("hardness", disegna_durezza),
-              ("energy", disegna_energia)]
+              ("energy", disegna_energia), ("exposure", disegna_esposizione)]
     pagine += [(f"lightcurve_{k}", lambda fig, d_, r_, k=k: disegna_lampo(fig, d_, r_, k)) for k in d.famosi]
     with matplotlib.rc_context({"font.size": 9}):
         with PdfPages(pdf_p) as pdf:
@@ -1087,6 +1650,10 @@ def autotest_motore(d=None, stampa=print):
     f.cat = {"ra": np.degrees(np.arctan2(g[:, 1], g[:, 0])) % 360, "dec": np.degrees(np.arcsin(np.clip(g[:, 2], -1, 1)))}
     iso = isotropia(f, prove=300)
     prova("cielo concentrato sulla Via Lattea: anisotropia trovata", iso["sin2b"]["sigma"] < -10, f"{iso['sin2b']['sigma']:.0f} σ")
+    # cieli secondo una mappa di esposizione: più lampi dove l'esposizione è più alta
+    esp = dict(mappa=np.where(ESP_DEC[:, None] > 0, 2.0, 1.0) * np.ones((len(ESP_DEC), len(ESP_RA))), dec=ESP_DEC, ra=ESP_RA)
+    u = _cieli_casuali(20000, rng, esp)
+    prova("cieli simulati che seguono l'esposizione", abs((u[:, 2] > 0).mean() - 2 / 3) < 0.02, f"{(u[:, 2] > 0).mean():.3f} a nord (atteso 0,667)")
     l0, b0 = eq_gal(266.405, -28.936)
     prova("coordinate galattiche del centro galattico", min(l0, 360 - l0) < 0.1 and abs(b0) < 0.1, f"l = {l0:.2f}, b = {b0:.2f}")
     # tabella di Greiner (riga d'esempio)
@@ -1104,8 +1671,13 @@ def autotest_motore(d=None, stampa=print):
               0.2 < fam["centri_s"][0] < 1.0 and 15 < fam["centri_s"][1] < 40 and fam["dBIC"] > 50,
               f"{fam['centri_s'][0]:.2f} s / {fam['centri_s'][1]:.1f} s, ΔBIC {fam['dBIC']:.0f}")
         iso = isotropia(d, prove=500)
-        prova("dati veri: lampi isotropi (niente Via Lattea)", abs(iso["sin2b"]["sigma"]) < 3.5 and abs(iso["cos_gc"]["sigma"]) < 3.5,
-              f"piano {iso['sin2b']['sigma']:+.1f} σ, centro {iso['cos_gc']['sigma']:+.1f} σ")
+        u = iso["uniforme"]
+        prova("dati veri: lampi isotropi (niente Via Lattea)", abs(u["sin2b"]["sigma"]) < 3.5 and abs(u["cos_gc"]["sigma"]) < 3.5,
+              f"piano {u['sin2b']['sigma']:+.1f} σ, centro {u['cos_gc']['sigma']:+.1f} σ")
+        e = d.esposizione
+        prova("dati veri: esposizione di Fermi (GBM acceso 80–95 %, poli più esposti dell'equatore)",
+              e is not None and 0.8 < e["acceso"] < 0.95 and e["mappa"][[0, -1]].mean() > e["mappa"][len(e["dec"]) // 2].mean(),
+              f"{len(e['giorni'])} giorni, acceso {100 * e['acceso']:.1f} %" if e else "manca")
         nz = int(np.isfinite(d.z).sum())
         prova("dati veri: più di 150 lampi GBM con redshift", nz > 150, str(nz))
         en = {e["nome"]: e for e in energie(d)}

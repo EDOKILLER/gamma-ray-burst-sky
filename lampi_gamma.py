@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Il cielo dei lampi gamma 1.1 – i lampi gamma di Fermi GBM: guardarli, ascoltarli, capirli
+Il cielo dei lampi gamma 1.2 – i lampi gamma di Fermi GBM: guardarli, ascoltarli, capirli
 © 2026 Edoardo Battistel · licenza BSD-3
 
 Finestra costruita con la libreria comune finestra_comune.py 1.1.
@@ -12,6 +12,9 @@ Uso:
     python3 lampi_gamma.py --cielo          prepara e apre «Il cielo che lampeggia», senza finestra
     python3 lampi_gamma.py --salvaschermo   il cielo a tutto schermo, senza riquadri
     python3 lampi_gamma.py --scheda         scheda PDF + PNG + CSV, senza finestra
+    python3 lampi_gamma.py --video          video MP4 con suono «18 anni di lampi gamma in 2 minuti», senza finestra
+    python3 lampi_gamma.py --poster         poster A2 in inglese (PDF + PNG), senza finestra
+    python3 lampi_gamma.py --viaggio 080916009   apre direttamente il viaggio verso quel lampo
     python3 lampi_gamma.py --aggiorna       riscarica il catalogo e la tabella dei redshift
     (con --dati CARTELLA per usare un'altra cartella dei dati)
 """
@@ -53,8 +56,20 @@ NOTE = (
      "una nota di un accordo (le energie basse sono le note basse). Più fotoni arrivano, più la nota è forte. Il "
      "fruscio segue il totale. I lampi corti sono rallentati, quelli lunghi accelerati: la finestra della pagina "
      "dice di quanto."),
-    ("Limiti di questa versione", "L'esposizione di Fermi sul cielo è considerata uniforme (in realtà varia di circa "
-     "il 10 %). La fluenza del catalogo per GRB 221009A è troppo bassa perché i rivelatori erano saturati, quindi la sua "
+    ("Viaggio verso un lampo", "Nella pagina del cielo, un clic su un lampo con la distanza misurata (cerchiato in giallo) "
+     "fa partire il viaggio: si esce dalla Via Lattea e si vola, in scala vera, fino alla galassia del lampo. Il riquadro "
+     "dice quanto lontano siamo e quanto tempo fa è partita la luce che vediamo in quel punto; più si va lontano, più le "
+     "galassie sono giovani, piccole e azzurre. Le galassie lungo la strada sono inventate, le distanze no (cosmologia "
+     "ΛCDM: H₀ = 67,7 km/s/Mpc, materia 31 %)."),
+    ("L'esposizione di Fermi", "Fermi non vede tutto il cielo nello stesso modo: la Terra ne copre un disco di circa 67 "
+     "gradi e nell'Anomalia del Sud Atlantico il GBM si spegne. Il programma ricostruisce la posizione del satellite "
+     "(file poshist) in 37 giorni campione, il 15 gennaio e il 15 luglio di ogni anno, e somma il tempo in cui ogni punto "
+     "del cielo era visibile. I cieli simulati per il confronto seguono questa mappa. La prima volta scarica circa 330 MB "
+     "(poi tiene solo le mappe, pochi kB per giorno)."),
+    ("Video e poster", "«Crea il video» fa un MP4 di 2 minuti: tutti i lampi dal 2008 a oggi che si accendono sul cielo "
+     "nell'ordine in cui sono arrivati, ognuno con un rintocco (acuto e breve per i corti, grave per i lunghi; più forte se "
+     "più luminoso). Serve ffmpeg. «Crea il poster» fa un poster A2 in inglese, PDF per la stampa e PNG."),
+    ("Limiti di questa versione", "La fluenza del catalogo per GRB 221009A è troppo bassa perché i rivelatori erano saturati, quindi la sua "
      "energia esce circa tre volte più piccola di quella pubblicata. Le energie dei lampi visti anche dal LAT di Fermi "
      "(080916C, 090510) in letteratura comprendono anche i GeV: qui solo 1 keV – 10 MeV."),
     ("Da citare", "\n".join(ml.FONTI)),
@@ -85,6 +100,8 @@ class Programma:
         self.lavoro_scheda = None
         self.lavoro_pagina = None
         self.lavoro_suono = None
+        self.lavoro_video = self.lavoro_poster = None
+        self.ultimo_video = self.ultimo_poster = None
         self._costruisci()
         f.alla_chiusura(self.ferma_suono)
         f.radice.after(200, lambda: self.carica(aggiorna=False))
@@ -113,8 +130,15 @@ class Programma:
         self.b_ascolta = riga_a.pulsante("Ascolta", self.ascolta)
         self.b_ferma = riga_a.pulsante("Ferma", self.ferma_suono)
         col.aggiungi(riga_a)
+        riga_v = fc.RigaPulsanti(i)
+        self.b_viaggio = riga_v.pulsante("Viaggio verso il lampo", self.viaggio)
+        col.aggiungi(riga_v)
         self.testo_lampo = col.aggiungi(fc.Etichetta(i, ""))
         self.suggerimento = col.aggiungi(fc.Suggerimento(i))
+        riga_m = fc.RigaPulsanti(i)
+        self.b_video = riga_m.pulsante("Crea il video", self.crea_video)
+        self.b_poster = riga_m.pulsante("Crea il poster", self.crea_poster)
+        col.aggiungi(riga_m)
         riga2 = fc.RigaPulsanti(i)
         self.b_aggiorna = riga2.pulsante("Aggiorna i dati", lambda: self.carica(aggiorna=True))
         col.aggiungi(riga2)
@@ -130,6 +154,7 @@ class Programma:
                                          ("durate", "Durate", ml.disegna_durate, "grb_durations"),
                                          ("durezza", "Durezza", ml.disegna_durezza, "grb_hardness"),
                                          ("energia", "Energia", ml.disegna_energia, "grb_energy"),
+                                         ("esposizione", "Esposizione", ml.disegna_esposizione, "grb_exposure"),
                                          ("lampo", "Lampo", None, "grb_lightcurve")):
             g = fc.Grafico(sc.aggiungi(nome), nome_file=file)
             g.pack(fill="both", expand=True)
@@ -156,7 +181,7 @@ class Programma:
         self.b_cielo2 = b.pulsante("Apri il cielo", self.apri_cielo)
         b.pulsante("Apri la cartella dei risultati", self.apri_cartella)
         b.pulsante("Esci", f.chiudi)
-        for w in (self.b_cielo, self.b_cielo2, self.b_scheda, self.b_ascolta):
+        for w in (self.b_cielo, self.b_cielo2, self.b_scheda, self.b_ascolta, self.b_viaggio, self.b_video, self.b_poster):
             w.state(["disabled"])
         self._testo_lampo()
 
@@ -215,7 +240,7 @@ class Programma:
 
     def _caricato(self, valore):
         self.d, self.ris = valore
-        for w in (self.b_cielo, self.b_cielo2, self.b_scheda, self.b_ascolta):
+        for w in (self.b_cielo, self.b_cielo2, self.b_scheda, self.b_ascolta, self.b_viaggio, self.b_video, self.b_poster):
             w.state(["!disabled"])
         self._mostra()
         mancano = self.d.fonti_mancanti
@@ -249,7 +274,7 @@ class Programma:
         k = NOMI_FAMOSI.get(valore)
         d, ris = self.d, self.ris
         self.grafici["lampo"].disegna(lambda fig: ml.disegna_lampo(fig, d, ris, k))
-        self.schede.select(self.schede.tabs()[4])
+        self.schede.select(self.schede.tabs()[list(self.grafici).index("lampo")])
 
     def scegli_cartella_dati(self):
         p = self.f.scegli_cartella("Cartella dei dati (quella della prova di rete)", self.cartella_dati)
@@ -299,7 +324,7 @@ class Programma:
         self.suono = None
 
     # ------------------------------------------------------------------ pagina e salvataggi
-    def apri_cielo(self, apri=True, modo=""):
+    def apri_cielo(self, apri=True, modo="", viaggio=""):
         if self.d is None:
             return
         dest = ml.DATI / "pagina" if not self.autotest else Path(tempfile.mkdtemp(prefix="lampi_pagina_"))
@@ -309,11 +334,60 @@ class Programma:
             self.pagina, n, na = v
             self.avvisa(f"cielo pronto: {n} lampi e {na} suoni in {self.pagina.name}")
             if apri and not self.autotest:
-                if not apri_nel_browser(self.pagina, modo=modo):
+                if not apri_nel_browser(self.pagina, modo=modo, viaggio=viaggio):
                     self.f.messaggio("Il cielo che lampeggia", f"Apri questo file nel browser:\n{self.pagina}")
         self.lavoro_pagina = self.fc.Lavoro(self.f, lambda avvisa, fermo: ml.prepara_pagina(d, ris, dest, risorsa("cielo.html"), avvisa),
                                             al_termine=fine, al_errore=lambda t: self._errore("Pagina non preparata", t),
                                             al_messaggio=self.avvisa, pulsanti=[self.b_cielo, self.b_cielo2])
+
+    def viaggio(self):
+        """Apre la pagina del cielo direttamente sul viaggio verso il lampo famoso scelto."""
+        k = NOMI_FAMOSI.get(self.t_lampo.get())
+        if k:
+            self.apri_cielo(modo="", viaggio=k[2:])
+
+    def _cartella(self):
+        if self.cartella is None:
+            self.cartella = ml.cartella_risultati()
+        return self.cartella
+
+    def crea_video(self, secondi=None):
+        if self.ris is None:
+            return
+        d, ris, cartella = self.d, self.ris, self._cartella()
+        anni = (float(d.t_unix.max()) - float(d.t_unix.min())) / 86400 / 365.25
+        uscita = cartella / f"lampi_gamma_{anni:.0f}_anni_in_2_minuti.mp4"
+        self.ultimo_video = None
+
+        def lavoro(avvisa, fermo):
+            return ml.crea_video(d, ris, uscita, avvisa, ambiente=self.fc.ambiente_esterno(), secondi=secondi)
+
+        def fine(p):
+            self.ultimo_video = p
+            self.avvisa(f"video salvato: {p.name} ({p.stat().st_size // 1048576} MB)")
+            if not self.autotest:
+                if self.f.domanda("Video pronto", f"Ho salvato il video:\n{p}\n\nLo apro adesso?", si="Apri", no="Più tardi"):
+                    self.fc.apri_con_sistema(p)
+        self.lavoro_video = self.fc.Lavoro(self.f, lavoro, al_termine=fine,
+                                           al_errore=lambda t: self._errore("Video non creato", t),
+                                           al_messaggio=self.avvisa, pulsanti=[self.b_video])
+
+    def crea_poster(self):
+        if self.ris is None:
+            return
+        d, ris, cartella = self.d, self.ris, self._cartella()
+        self.ultimo_poster = None
+
+        def fine(file):
+            self.ultimo_poster = file
+            self.avvisa(f"poster salvato: {', '.join(p.name for p in file)}")
+            if not self.autotest:
+                if self.f.domanda("Poster pronto", "Ho salvato:\n" + "\n".join(str(p) for p in file) + "\n\nApro il PDF?",
+                                  si="Apri", no="Più tardi"):
+                    self.fc.apri_con_sistema(file[0])
+        self.lavoro_poster = self.fc.Lavoro(self.f, lambda avvisa, fermo: ml.crea_poster(d, ris, cartella, avvisa), al_termine=fine,
+                                            al_errore=lambda t: self._errore("Poster non creato", t),
+                                            al_messaggio=self.avvisa, pulsanti=[self.b_poster])
 
     def salva_scheda(self):
         if self.ris is None:
@@ -346,7 +420,7 @@ def risorsa(nome):
     return os.path.join(base, nome)
 
 
-def apri_nel_browser(pagina, schermo_intero=False, modo=""):
+def apri_nel_browser(pagina, schermo_intero=False, modo="", viaggio=""):
     """Chromium/Chrome in modalità app (finestra senza barre), altrimenti Firefox, altrimenti xdg-open."""
     import subprocess
     try:
@@ -358,7 +432,8 @@ def apri_nel_browser(pagina, schermo_intero=False, modo=""):
             env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
         elif getattr(sys, "frozen", False):
             env.pop("LD_LIBRARY_PATH", None)
-    url = Path(pagina).resolve().as_uri() + (f"?modo={modo}" if modo else "")
+    q = "&".join(x for x in (f"modo={modo}" if modo else "", f"viaggio={viaggio}" if viaggio else "") if x)
+    url = Path(pagina).resolve().as_uri() + (f"?{q}" if q else "")
     for prog in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable"):
         if shutil.which(prog):
             arg = [prog, f"--app={url}", "--allow-file-access-from-files", "--autoplay-policy=no-user-gesture-required"]
@@ -385,14 +460,42 @@ def senza_finestra(args):
     if args.scheda:
         for p in ml.salva_scheda(d, ris, ml.cartella_risultati()):
             print("salvato:", p)
-    if args.cielo or args.salvaschermo:
+    if args.video or args.poster:
+        cartella = ml.cartella_risultati()
+        if args.poster:
+            for p in ml.crea_poster(d, ris, cartella):
+                print("salvato:", p)
+        if args.video:
+            try:
+                import finestra_comune as fc
+                env = fc.ambiente_esterno()
+            except Exception:  # noqa: BLE001
+                env = None
+            print("salvato:", ml.crea_video(d, ris, cartella / "lampi_gamma_in_2_minuti.mp4", ambiente=env))
+    if args.cielo or args.salvaschermo or args.viaggio:
         pagina, n, na = ml.prepara_pagina(d, ris, ml.DATI / "pagina", risorsa("cielo.html"))
         print(f"pagina: {pagina} ({n} lampi, {na} suoni)")
-        apri_nel_browser(pagina, schermo_intero=args.salvaschermo, modo="salvaschermo" if args.salvaschermo else "")
+        apri_nel_browser(pagina, schermo_intero=args.salvaschermo, modo="salvaschermo" if args.salvaschermo else "",
+                         viaggio=(args.viaggio or "").replace("bn", "").replace("GRB", ""))
     return 0
 
 
 # =========================================================================== autotest
+def _ha_audio_video(p):
+    """True se il file ha una traccia video H.264 e una audio (ffprobe)."""
+    import subprocess
+    if not shutil.which("ffprobe"):
+        return True
+    try:
+        import finestra_comune as fc
+        env = fc.ambiente_esterno()
+    except Exception:  # noqa: BLE001
+        env = None
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name", "-of", "csv=p=0", str(p)],
+                       capture_output=True, text=True, env=env, timeout=60)
+    return "h264,video" in r.stdout and "audio" in r.stdout
+
+
 def autotest(scala=None, cartella_dati=None):
     print(f"=== AUTOTEST {NOME} {VERSIONE} – {time.strftime('%d/%m/%Y %H:%M:%S')}")
     import numpy as np
@@ -426,7 +529,7 @@ def autotest(scala=None, cartella_dati=None):
         ok, n = ml.autotest_motore(p.d)
         esiti.append(("calcoli sui dati veri", ok == n, f"{ok}/{n}"))
         print(ml.testo_risultati(p.d, p.ris, "it"))
-        for t in p.schede.tabs()[:5]:
+        for t in p.schede.tabs()[:len(p.grafici)]:
             p.schede.select(t)
             fc.aspetta(r, 0.8)
         nomi = [k for k, g in p.grafici.items() if g.disegnato_a is None]
@@ -450,8 +553,22 @@ def autotest(scala=None, cartella_dati=None):
         attendi(lambda: p.lavoro_scheda is not None and not p.lavoro_scheda.attivo, 180, "scheda")
         pdf = list(p.cartella.glob("*.pdf")) if p.cartella else []
         esiti.append(("scheda PDF + PNG + CSV", bool(pdf) and pdf[0].stat().st_size > 50000 and
-                      len(list(p.cartella.glob("*.png"))) == 4 + len(p.d.famosi) and len(list(p.cartella.glob("*.csv"))) == 1,
+                      len(list(p.cartella.glob("*.png"))) == 5 + len(p.d.famosi) and len(list(p.cartella.glob("*.csv"))) == 1,
                       f"{pdf[0].stat().st_size // 1024} kB" if pdf else "manca"))
+        # poster e video (video corto: 8 s, per fare presto)
+        p.crea_poster()
+        attendi(lambda: p.lavoro_poster is not None and not p.lavoro_poster.attivo, 180, "poster")
+        pp = p.ultimo_poster or []
+        esiti.append(("poster A2 in inglese", len(pp) == 2 and all(x.exists() and x.stat().st_size > 200000 for x in pp),
+                      ", ".join(f"{x.name} {x.stat().st_size // 1024} kB" for x in pp if x.exists())))
+        if shutil.which("ffmpeg"):
+            p.crea_video(secondi=8)
+            attendi(lambda: p.lavoro_video is not None and not p.lavoro_video.attivo, 300, "video")
+            v = p.ultimo_video
+            esiti.append(("video MP4 con suono (prova da 8 s)", bool(v) and v.exists() and v.stat().st_size > 100000 and
+                          _ha_audio_video(v), f"{v.stat().st_size // 1024} kB" if v and v.exists() else "manca"))
+        else:
+            esiti.append(("video MP4: manca ffmpeg (sudo apt install ffmpeg)", False, ""))
         # pagina del cielo (senza aprire il browser)
         p.apri_cielo(apri=False)
         attendi(lambda: p.lavoro_pagina is not None and not p.lavoro_pagina.attivo, 180, "pagina")
@@ -496,6 +613,9 @@ def main():
     ap.add_argument("--cielo", action="store_true", help="prepara e apre la pagina animata, senza finestra")
     ap.add_argument("--salvaschermo", action="store_true", help="il cielo a tutto schermo senza riquadri")
     ap.add_argument("--scheda", action="store_true", help="scheda PDF + PNG + CSV, senza finestra")
+    ap.add_argument("--video", action="store_true", help="video MP4 con suono, senza finestra")
+    ap.add_argument("--poster", action="store_true", help="poster A2 in inglese, senza finestra")
+    ap.add_argument("--viaggio", help="apre il viaggio verso un lampo (es. 080916009)")
     ap.add_argument("--aggiorna", action="store_true", help="riscarica catalogo e redshift (con --cielo/--scheda)")
     ap.add_argument("--dati", help="cartella dei dati (predefinita ~/Scrivania/Astronomia/Lampi_gamma)")
     args = ap.parse_args()
@@ -507,7 +627,7 @@ def main():
             traceback.print_exc()
             print("AUTOTEST NON SUPERATO (eccezione)")
             return 1
-    if args.cielo or args.scheda or args.salvaschermo:
+    if args.cielo or args.scheda or args.salvaschermo or args.video or args.poster or args.viaggio:
         return senza_finestra(args)
     Programma(scala=scala, cartella_dati=args.dati).avvia()
     return 0
