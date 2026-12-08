@@ -54,7 +54,7 @@ binary VOTable of the catalog and the GBM FITS files are read by small built-in 
 `fits_mini.py`). Data go to `~/Scrivania/Astronomia/Lampi_gamma/` (`--dati` to change it); the catalog is refreshed when older
 than 7 days. Keys in the page: arrows = move closer/farther and sideways, space = pause, M = globe/map, H = hide panels.
 
-## Limitations (version 1.0)
+## Limitations (version 1.1)
 - Fermi's sky exposure is treated as uniform (it varies by ~10 %).
 - Bursts are called short/long only by T90 (GRB 170817A, T90 = 2.05 s, falls just on the "long" side).
 - E_iso uses the catalog fluence (10–1000 keV) and best-fit spectral model; LAT (GeV) emission is not included.
