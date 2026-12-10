@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Il cielo dei lampi gamma</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #02030a; overflow: hidden; font-family: "Ubuntu", "Segoe UI", system-ui, sans-serif; color: #e5e7eb; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #gl { z-index: 0; } #sopra { z-index: 1; cursor: grab; } #sopra.trascina { cursor: grabbing; }
+  .pannello { position: absolute; z-index: 2; background: rgba(8, 10, 26, 0.74); border: 1px solid rgba(148, 163, 184, 0.18);
+              border-radius: 14px; backdrop-filter: blur(6px); padding: 14px 18px; font-size: 15px; line-height: 1.4; }
+  #data { top: 18px; left: 50%; transform: translateX(-50%); text-align: center; padding: 10px 26px; }
+  #data .anno { font-size: 44px; font-weight: 700; letter-spacing: 1px; color: #fde68a; font-variant-numeric: tabular-nums; }
+  #data .mese { font-size: 16px; color: #cbd5e1; margin-top: -4px; }
+  #conti { top: 18px; left: 18px; min-width: 260px; max-width: 330px; }
+  #conti .riga { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
+  #conti .pallino { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  #conti .num { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+  h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; color: #94a3b8; font-weight: 600; }
+  #ultimo { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(148,163,184,0.2); font-size: 14px; color: #fcd34d; min-height: 62px; }
+  #comandi { bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; max-width: 94vw; }
+  button, select { font: inherit; font-size: 15px; color: #e5e7eb; background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148,163,184,0.35);
+                   border-radius: 9px; padding: 7px 13px; cursor: pointer; }
+  button:hover { background: rgba(51, 65, 85, 0.95); } button.attivo { background: #b45309; border-color: #f59e0b; color: #fff; }
+  #comandi label { display: flex; align-items: center; gap: 5px; font-size: 14px; cursor: pointer; user-select: none; }
+  #comandi input[type=checkbox] { width: 18px; height: 18px; accent-color: #f59e0b; }
+  #linea { position: absolute; z-index: 2; bottom: 82px; left: 8%; right: 8%; height: 6px; background: rgba(148,163,184,0.2); border-radius: 3px; cursor: pointer; }
+  #linea div { height: 100%; width: 0; background: linear-gradient(90deg, #38bdf8, #fb923c); border-radius: 3px; }
+  #info { top: 18px; right: 18px; width: 340px; max-height: calc(100vh - 160px); overflow-y: auto; font-size: 14px; }
+  #info p { margin: 6px 0; } #info .risultato { color: #fde68a; } #info .piccolo { color: #94a3b8; font-size: 12.5px; }
+  #album { top: 18px; right: 18px; width: 360px; max-height: calc(100vh - 160px); overflow-y: auto; font-size: 14px; display: none; }
+  #album button.lampo { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 9px 12px; }
+  #album button.lampo b { color: #fde68a; } #album button.lampo span { display: block; font-size: 12.5px; color: #94a3b8; }
+  #ascolto { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); bottom: 160px; width: max(520px, min(860px, calc(100vw - 820px))); display: none; padding: 12px 16px 10px; }
+  #ascolto canvas { position: static; width: 100%; height: 130px; }
+  #ascolto .titolo { font-size: 17px; color: #fde68a; font-weight: 600; } #ascolto .testo { font-size: 14px; color: #cbd5e1; margin: 4px 0 8px; }
+  #scheda { position: absolute; z-index: 3; display: none; max-width: 300px; font-size: 14px; pointer-events: none; }
+  #firma { position: absolute; z-index: 2; right: 14px; bottom: 8px; font-size: 12px; color: #64748b; }
+  #avviso { position: absolute; z-index: 4; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; font-size: 20px; padding: 40px; }
+  .nascosto { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="sopra"></canvas>
+
+<div id="data" class="pannello"><div class="anno" id="anno">2008</div><div class="mese" id="mese">luglio</div></div>
+
+<div id="conti" class="pannello">
+  <h3>Lampi arrivati finora</h3>
+  <div class="riga"><span class="pallino" style="background:#fb923c;box-shadow:0 0 8px #fb923c"></span>Lunghi (morte di stelle giganti)<span class="num" id="n_lunghi">0</span></div>
+  <div class="riga"><span class="pallino" style="background:#38bdf8;box-shadow:0 0 8px #38bdf8"></span>Corti (stelle di neutroni che si fondono)<span class="num" id="n_corti">0</span></div>
+  <div class="riga"><span class="pallino" style="background:none;border:2px solid #fde68a"></span>Con la distanza misurata<span class="num" id="n_z">0</span></div>
+  <div id="ultimo"></div>
+</div>
+
+<div id="info" class="pannello">
+  <h3>Cosa stai vedendo</h3>
+  <p>Il cielo intero, con la Via Lattea. Ogni lampo è un'esplosione vera registrata dal telescopio spaziale Fermi, nell'ordine e nel punto in cui è arrivata: un anno passa in pochi secondi.</p>
+  <p><b style="color:#fb923c">Arancioni</b>: lampi lunghi, più di 2 secondi: una stella gigante che crolla e diventa un buco nero. <b style="color:#38bdf8">Azzurri</b>: lampi corti, meno di 2 secondi: due stelle di neutroni che si scontrano. La grandezza dice quanta luce è arrivata.</p>
+  <p>Guarda dove cadono: dappertutto, non sulla Via Lattea. Vengono da galassie lontanissime, fino a 13 miliardi di anni luce.</p>
+  <div id="risultati"></div>
+  <p class="piccolo" id="fonti"></p>
+</div>
+
+<div id="album" class="pannello">
+  <h3>Ascolta i lampi famosi</h3>
+  <p class="piccolo">La luce di ogni lampo trasformata in suono: più fotoni = più forte, fotoni più energetici = note più alte.</p>
+  <div id="lista"></div>
+</div>
+
+<div id="ascolto" class="pannello">
+  <div class="titolo" id="a_titolo"></div>
+  <div class="testo" id="a_testo"></div>
+  <canvas id="curva"></canvas>
+</div>
+
+<div id="linea" title="Clic per saltare a una data"><div id="avanz"></div></div>
+
+<div id="comandi" class="pannello">
+  <button id="b_play">Pausa</button>
+  <button id="b_inizio" title="Ricomincia dal 2008">Da capo</button>
+  <button id="b_fine" title="Mostra tutti i lampi">Tutti i lampi</button>
+  <select id="s_vel" title="Velocità">
+    <option value="30">1 anno in 30 s</option>
+    <option value="15">1 anno in 15 s</option>
+    <option value="8" selected>1 anno in 8 s</option>
+    <option value="4">1 anno in 4 s</option>
+    <option value="2">1 anno in 2 s</option>
+  </select>
+  <button id="b_vista" title="Globo 3D o mappa di tutto il cielo">Mappa</button>
+  <label><input type="checkbox" id="c_lunghi" checked>Lunghi</label>
+  <label><input type="checkbox" id="c_corti" checked>Corti</label>
+  <label><input type="checkbox" id="c_suono">Suono</label>
+  <button id="b_album" title="Ascolta i lampi famosi">Ascolta</button>
+  <button id="b_pannelli" title="Nasconde i riquadri (tasto H)">Riquadri</button>
+</div>
+
+<div id="scheda" class="pannello"></div>
+<div id="firma">Il cielo dei lampi gamma · © 2026 Edoardo Battistel</div>
+<div id="avviso" class="pannello"></div>
+<audio id="audio" preload="none"></audio>
+
+<script src="dati_lampi.js"></script>
+<script>
+"use strict";
+// ======================================================================= dati
+const PARAM = new URLSearchParams(location.search);
+const MODO = PARAM.get("modo") || "";             // "" | "salvaschermo" | "sfondo"
+const QUIETO = MODO === "salvaschermo" || MODO === "sfondo";
+const D = (typeof DATI_LAMPI !== "undefined") ? DATI_LAMPI : null;
+if (!D) {
+  const a = document.getElementById("avviso");
+  a.style.display = "flex";
+  a.textContent = "Mancano i dati (dati_lampi.js): apri la pagina dal programma «Il cielo dei lampi gamma».";
+  throw new Error("dati mancanti");
+}
+const INFO = D.info;
+const EV = D.lampi;             // [t, ra, dec, t90, logS, z, nome]
+const N_EV = EV.length;
+const T0 = EV[0][0] - 5 * 86400, T1 = EV[N_EV - 1][0] + 5 * 86400;
+const ANNO = 365.25 * 86400;
+const MESI = ["gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre"];
+const RAD = Math.PI / 180;
+const FAMOSI = {};
+for (const a of INFO.album) FAMOSI["GRB" + a.chiave.slice(2)] = a;
+const corto = i => EV[i][3] >= 0 && EV[i][3] < 2;
+
+function mondo(ra, dec) { const a = -ra * RAD, d = dec * RAD; return [Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)]; }
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const POS = new Float32Array(N_EV * 3);
+for (let i = 0; i < N_EV; i++) POS.set(mondo(EV[i][1], EV[i][2]), i * 3);
+
+// tempo che la luce ha viaggiato (ΛCDM piatto, H0 67,7, Ωm 0,31), in miliardi di anni
+function tempoLuce(z) {
+  let s = 0; const n = 400;
+  for (let k = 0; k < n; k++) { const x = (k + 0.5) / n * z; s += 1 / ((1 + x) * Math.sqrt(0.31 * Math.pow(1 + x, 3) + 0.69)); }
+  return 977.8 / 67.7 * s * z / n;
+}
+
+// ======================================================================= vista: globo o mappa (Mollweide)
+const cam = { yaw: 0, pitch: 0.25, dist: 3.4, giraAuto: true, fuoco: 1.0, verso: null };
+let vista = 0;            // 0 globo, 1 mappa
+let base = null;
+function aggiornaCamera() {
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const pos = [cam.dist * cp * Math.cos(cam.yaw), cam.dist * cp * Math.sin(cam.yaw), cam.dist * sp];
+  const avanti = norm([-pos[0], -pos[1], -pos[2]]);
+  const destra = norm(cross(avanti, [0, 0, 1]));
+  const su = cross(destra, avanti);
+  base = { pos, avanti, destra, su };
+}
+let W = 0, H = 0, DPR = 1, SCALA = 1, MR = 1;   // MR: raggio della mappa in pixel (semiasse minore)
+function proietta(p, ra, dec) {
+  if (vista === 1) {
+    const phi = dec * RAD;
+    const r360 = ((ra % 360) + 360) % 360;
+    const lam = (r360 > 180 ? 360 - r360 : -r360) * RAD;       // RA cresce verso sinistra, come nel cielo
+    let th = phi;
+    for (let k = 0; k < 8; k++) { const f = 2 * th + Math.sin(2 * th) - Math.PI * Math.sin(phi); th -= f / (2 + 2 * Math.cos(2 * th) + 1e-9); }
+    return [W / 2 + MR * 2 * Math.SQRT2 / Math.PI * lam * Math.cos(th), H / 2 - MR * Math.SQRT2 * Math.sin(th), 1];
+  }
+  const r = [p[0] - base.pos[0], p[1] - base.pos[1], p[2] - base.pos[2]];
+  const z = dot(r, base.avanti);
+  if (z <= 0.01) return null;
+  const f = SCALA / z;
+  return [W / 2 + dot(r, base.destra) * f, H / 2 - dot(r, base.su) * f, z];
+}
+function visibile(p) {
+  if (vista === 1) return true;
+  return (p[0] * (base.pos[0] - p[0]) + p[1] * (base.pos[1] - p[1]) + p[2] * (base.pos[2] - p[2])) > 0;
+}
+
+// ======================================================================= WebGL: il cielo con la Via Lattea
+const glc = document.getElementById("gl");
+const gl = glc.getContext("webgl", { antialias: true, premultipliedAlpha: false });
+const VS = `attribute vec2 p; varying vec2 q; void main(){ q = p; gl_Position = vec4(p, 0.0, 1.0); }`;
+const FS = `
+precision highp float;
+varying vec2 q;
+uniform vec3 uPos, uAv, uDe, uSu; uniform float uF, uAsp, uVista, uMR; uniform vec2 uRis;
+const mat3 RG = mat3(-0.0548755604, 0.4941094279, -0.8676661490,
+                     -0.8734370902, -0.4448296300, -0.1980763734,
+                     -0.4838350155, 0.7469822445, 0.4559837762);
+float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float rumore(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(hash(i), hash(i+vec3(1,0,0)), f.x), mix(hash(i+vec3(0,1,0)), hash(i+vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), f.x), mix(hash(i+vec3(0,1,1)), hash(i+vec3(1,1,1)), f.x), f.y), f.z); }
+float fbm(vec3 x){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ v += a * rumore(x); x *= 2.03; a *= 0.5; } return v; }
+vec3 stelle(vec3 d){
+  vec3 c = vec3(0.004, 0.006, 0.018);
+  for (int k = 0; k < 3; k++){
+    float s = 90.0 + float(k) * 110.0;
+    vec3 g = floor(d * s); float h = hash(g + float(k) * 13.1);
+    if (h > 0.985){ vec3 cc = (g + 0.5 + 0.35 * (vec3(hash(g+1.7), hash(g+2.9), hash(g+4.3)) - 0.5)) / s;
+      float r = length(d * s - cc * s); float b = smoothstep(0.55, 0.0, r) * (h - 0.985) * 66.0;
+      c += b * mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.85, 0.7), hash(g + 7.7)); }
+  }
+  return c;
+}
+vec3 cielo(vec3 e){            // e = direzione equatoriale vera
+  float ra = atan(e.y, e.x); if (ra < 0.0) ra += 6.2831853;
+  float de = asin(clamp(e.z, -1.0, 1.0));
+  vec3 g = RG * e;
+  float bl = asin(clamp(g.z, -1.0, 1.0)); float l = atan(g.y, g.x); float lw = abs(l);
+  float fascia = exp(-pow(bl / (0.13 + 0.07 * smoothstep(0.0, 2.5, lw)), 2.0));
+  float centro = 0.35 + 0.9 * exp(-pow(lw / 0.55, 2.0)) * exp(-pow(bl / 0.22, 2.0));
+  float nuvole = fbm(g * 9.0 + 3.0);
+  float polvere = smoothstep(0.42, 0.75, fbm(g * 22.0)) * exp(-pow(bl / 0.045, 2.0));
+  vec3 vl = (vec3(0.55, 0.62, 0.9) * fascia * (0.55 + 0.7 * nuvole) * centro + vec3(1.0, 0.82, 0.55) * 0.5 * exp(-pow(lw/0.35,2.0)) * exp(-pow(bl/0.12,2.0)));
+  vl *= (1.0 - 0.75 * polvere);
+  vec3 col = vec3(0.015, 0.02, 0.05) + vl * 0.55 + 0.3 * stelle(e);
+  float dra = abs(fract(ra / 0.5235988 + 0.5) - 0.5) * 0.5235988 * cos(de);
+  float dde = abs(fract(de / 0.5235988 + 0.5) - 0.5) * 0.5235988;
+  float gr = max(smoothstep(0.004, 0.0, dra), smoothstep(0.004, 0.0, dde));
+  float equa = smoothstep(0.006, 0.0, abs(de));
+  return col + vec3(0.25, 0.35, 0.6) * gr * 0.25 + vec3(0.4, 0.5, 0.8) * equa * 0.25;
+}
+void main(){
+  vec3 col;
+  if (uVista > 0.5) {
+    // mappa di Mollweide: semiassi 2*sqrt2*R e sqrt2*R
+    vec2 px = (q * 0.5) * uRis;                 // pixel dal centro
+    float x = px.x / uMR, y = px.y / uMR;
+    float th = asin(clamp(y / 1.41421356, -1.0, 1.0));
+    float c = cos(th);
+    float lam = 3.14159265 * x / (2.0 * 1.41421356 * max(c, 1e-4));
+    float dentro = step(abs(lam), 3.14159265) * step(abs(y), 1.41421356);
+    float phi = asin(clamp((2.0 * th + sin(2.0 * th)) / 3.14159265, -1.0, 1.0));
+    float ra = -lam;                             // RA verso sinistra
+    vec3 e = vec3(cos(phi) * cos(ra), cos(phi) * sin(ra), sin(phi));
+    float bordo = smoothstep(3.14159265 - 0.012 / max(c, 0.05), 3.14159265, abs(lam));
+    col = mix(stelle(normalize(vec3(q, 1.3))) * 0.5, cielo(e) + vec3(0.25, 0.4, 0.9) * bordo * 0.5, dentro);
+  } else {
+    vec2 s = vec2(q.x * uAsp, q.y);
+    vec3 dir = normalize(uAv * uF + uDe * s.x + uSu * s.y);
+    vec3 o = uPos;
+    float b = dot(o, dir), c = dot(o, o) - 1.0, disc = b*b - c;
+    col = stelle(dir);
+    float dmin = length(o - dir * dot(o, dir));
+    col += vec3(0.20, 0.35, 0.85) * 0.22 * exp(-pow(max(dmin - 1.0, 0.0) * 6.0, 1.2));
+    if (disc > 0.0){
+      float t = -b - sqrt(disc);
+      vec3 p = o + dir * t;
+      vec3 e = vec3(p.x, -p.y, p.z);
+      vec3 n = normalize(p);
+      float luce = 0.6 + 0.4 * max(dot(n, normalize(-uAv + vec3(0.2, 0.3, 0.5))), 0.0);
+      float bordo = pow(1.0 - max(dot(n, -dir), 0.0), 3.0);
+      col = cielo(e) * luce + vec3(0.25, 0.45, 1.0) * bordo * 0.5;
+    }
+  }
+  gl_FragColor = vec4(pow(col, vec3(0.92)), 1.0);
+}`;
+let prog = null, uni = {};
+function compila(tipo, src) {
+  const s = gl.createShader(tipo); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+if (gl) {
+  prog = gl.createProgram();
+  gl.attachShader(prog, compila(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, compila(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, "p");
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  for (const n of ["uPos", "uAv", "uDe", "uSu", "uF", "uAsp", "uVista", "uMR", "uRis"]) uni[n] = gl.getUniformLocation(prog, n);
+}
+
+// ======================================================================= suono dei lampi che arrivano
+let audioCtx = null, ultimaNota = 0;
+const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
+function nota(i, pan) {
+  if (!audioCtx || audioCtx.state !== "running") return;
+  const ora = audioCtx.currentTime;
+  if (ora - ultimaNota < 0.06) return;
+  ultimaNota = ora;
+  const e = EV[i], c = corto(i);
+  const forza = Math.max(0, Math.min(1, (e[4] + 7) / 4.5));          // log fluenza -7 ... -2,5
+  const passo = PENTA[Math.floor(((e[1] + 360) % 360) / 36)];           // la nota dipende dalla direzione
+  const freq = (c ? 880 : 220) * Math.pow(2, passo / 12);
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain(), p = audioCtx.createStereoPanner();
+  o.type = c ? "sine" : "triangle";
+  o.frequency.value = freq;
+  const vol = (c ? 0.05 : 0.04) + 0.22 * forza * forza;
+  const coda = c ? 0.6 : 1.4 + 2.0 * forza;
+  g.gain.setValueAtTime(0, ora);
+  g.gain.linearRampToValueAtTime(vol, ora + (c ? 0.004 : 0.03));
+  g.gain.exponentialRampToValueAtTime(0.0006, ora + coda);
+  p.pan.value = Math.max(-1, Math.min(1, pan));
+  o.connect(g).connect(p).connect(audioCtx.destination);
+  o.start(ora); o.stop(ora + coda + 0.1);
+}
+
+// ======================================================================= stato
+const st = { t: T0, indice: 0, gioca: true, secPerAnno: 8, n: [0, 0, 0], mostraL: true, mostraC: true, pannelli: !QUIETO };
+const lampi = [];                 // {i, nascita, grande}
+let ascolto = null;               // lampo famoso che si sta ascoltando
+function mostra(i) { return corto(i) ? st.mostraC : st.mostraL; }
+
+function avanzaFino(t, conLampi) {
+  while (st.indice < N_EV && EV[st.indice][0] <= t) {
+    const i = st.indice, e = EV[i];
+    if (corto(i)) st.n[1]++; else st.n[0]++;
+    if (e[5] > 0) st.n[2]++;
+    if (conLampi && mostra(i)) {
+      const famoso = FAMOSI["GRB" + e[6]];
+      lampi.push({ i, nascita: performance.now(), grande: !!famoso || e[4] > -3.8 });
+      mostraUltimo(i);
+      const p = POS.subarray(i * 3, i * 3 + 3);
+      const q = proietta(p, e[1], e[2]);
+      if (q && visibile(p)) nota(i, (q[0] / W) * 2 - 1);
+    }
+    st.indice++;
+  }
+  if (lampi.length > 400) lampi.splice(0, lampi.length - 400);
+}
+function ricomincia(t) {
+  st.t = T0; st.indice = 0; st.n = [0, 0, 0]; lampi.length = 0;
+  document.getElementById("ultimo").innerHTML = "";
+  if (t !== undefined && t > T0) { avanzaFino(t, false); st.t = t; }
+}
+function luceTesto(z) {
+  const g = tempoLuce(z);
+  return g < 1 ? `${Math.round(g * 1000)} milioni di anni` : `${num(g, 1)} miliardi di anni`;
+}
+function dataTesto(t) { const d = new Date(t * 1000); return d.getUTCDate() + " " + MESI[d.getUTCMonth()] + " " + d.getUTCFullYear(); }
+function num(x, c) { return x.toFixed(c).replace(".", ","); }
+function mostraUltimo(i) {
+  const e = EV[i], c = corto(i);
+  const famoso = FAMOSI["GRB" + e[6]];
+  let s = `<span style="color:${c ? "#7dd3fc" : "#fdba74"}">${famoso ? famoso.nome : "GRB " + e[6].slice(0, 6)}</span> – ${dataTesto(e[0])}<br>`;
+  s += e[3] >= 0 ? (e[3] < 2 ? `durato ${num(e[3], 2)} secondi` : `durato ${e[3] < 100 ? num(e[3], 0) : Math.round(e[3])} secondi`) : "";
+  if (e[5] > 0) s += `<br>la sua luce ha viaggiato ${luceTesto(e[5])}`;
+  document.getElementById("ultimo").innerHTML = s;
+}
+
+// ======================================================================= disegno
+const cv = document.getElementById("sopra");
+const ctx = cv.getContext("2d");
+function ridimensiona() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = cv.width = Math.round(innerWidth * DPR); H = cv.height = Math.round(innerHeight * DPR);
+  glc.width = W; glc.height = H;
+  SCALA = H / 2 / Math.tan(25 * RAD);
+  cam.fuoco = 1 / Math.tan(25 * RAD);
+  MR = Math.min(W * 0.92 / (4 * Math.SQRT2), H * 0.74 / (2 * Math.SQRT2));
+  if (gl) gl.viewport(0, 0, W, H);
+}
+addEventListener("resize", ridimensiona);
+ridimensiona();
+
+function disegnaGL() {
+  if (!gl) return;
+  gl.uniform3fv(uni.uPos, base.pos); gl.uniform3fv(uni.uAv, base.avanti);
+  gl.uniform3fv(uni.uDe, base.destra); gl.uniform3fv(uni.uSu, base.su);
+  gl.uniform1f(uni.uF, cam.fuoco); gl.uniform1f(uni.uAsp, W / H);
+  gl.uniform1f(uni.uVista, vista); gl.uniform1f(uni.uMR, MR); gl.uniform2f(uni.uRis, W, H);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+function raggio(i) { return DPR * (1.2 + Math.max(0, EV[i][4] + 7.2) * 0.9); }
+
+function disegnaPunti() {
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < st.indice; i++) {
+    if (!mostra(i)) continue;
+    const p = POS.subarray(i * 3, i * 3 + 3);
+    if (!visibile(p)) continue;
+    const q = proietta(p, EV[i][1], EV[i][2]); if (!q) continue;
+    const c = corto(i);
+    const r = raggio(i) * (c ? 0.95 : 0.75);
+    ctx.fillStyle = c ? "rgba(96,205,255,0.62)" : "rgba(251,146,60,0.40)";
+    ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 6.2832); ctx.fill();
+    if (EV[i][5] > 0) { ctx.strokeStyle = "rgba(253,230,138,0.45)"; ctx.lineWidth = DPR; ctx.beginPath(); ctx.arc(q[0], q[1], r + 2.5 * DPR, 0, 6.2832); ctx.stroke(); }
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+function disegnaLampi(ora) {
+  ctx.globalCompositeOperation = "lighter";
+  for (let k = lampi.length - 1; k >= 0; k--) {
+    const L = lampi[k], i = L.i, e = EV[i];
+    const eta = (ora - L.nascita) / 1000;
+    const durata = L.grande ? 3.5 : 1.6;
+    if (eta > durata) { lampi.splice(k, 1); continue; }
+    const p = POS.subarray(i * 3, i * 3 + 3);
+    if (!visibile(p)) continue;
+    const q = proietta(p, e[1], e[2]); if (!q) continue;
+    const c = corto(i) ? [56, 189, 248] : [251, 146, 60];
+    const f = eta / durata;
+    const forza = Math.max(0.25, Math.min(1, (e[4] + 7) / 4));
+    // lampo di luce
+    const lampo = Math.max(0, 1 - eta / (corto(i) ? 0.25 : 0.7));
+    if (lampo > 0) {
+      const R = (L.grande ? 70 : 28) * DPR * forza;
+      const gr = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], R);
+      gr.addColorStop(0, `rgba(255,255,255,${lampo})`);
+      gr.addColorStop(0.25, `rgba(${c[0]},${c[1]},${c[2]},${0.8 * lampo})`);
+      gr.addColorStop(1, `rgba(${c[0]},${c[1]},${c[2]},0)`);
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(q[0], q[1], R, 0, 6.2832); ctx.fill();
+      if (L.grande) {     // raggi a croce
+        ctx.strokeStyle = `rgba(255,255,255,${0.6 * lampo})`; ctx.lineWidth = 1.5 * DPR;
+        ctx.beginPath(); ctx.moveTo(q[0] - R * 1.4, q[1]); ctx.lineTo(q[0] + R * 1.4, q[1]);
+        ctx.moveTo(q[0], q[1] - R * 1.4); ctx.lineTo(q[0], q[1] + R * 1.4); ctx.stroke();
+      }
+    }
+    // onda che si allarga
+    const r = (L.grande ? 90 : 34) * DPR * Math.sqrt(f) * (0.6 + 0.4 * forza);
+    ctx.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},${(1 - f) * 0.8})`;
+    ctx.lineWidth = (L.grande ? 2.5 : 1.4) * DPR;
+    ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 6.2832); ctx.stroke();
+    if (L.grande) { ctx.beginPath(); ctx.arc(q[0], q[1], r * 0.6, 0, 6.2832); ctx.stroke(); }
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+function disegnaNomi() {
+  ctx.font = `${13 * DPR}px Ubuntu, system-ui, sans-serif`;
+  ctx.textBaseline = "middle";
+  for (const a of INFO.album) {
+    if (a.ra === null) continue;
+    const i = EV.findIndex(x => "GRB" + x[6] === "GRB" + a.chiave.slice(2));
+    if (i < 0 || i >= st.indice) continue;
+    const p = mondo(a.ra, a.dec);
+    if (!visibile(p)) continue;
+    const q = proietta(p, a.ra, a.dec); if (!q) continue;
+    const ev = ascolto && ascolto.chiave === a.chiave;
+    ctx.strokeStyle = ev ? "#fde68a" : "rgba(253,230,138,0.7)"; ctx.lineWidth = 1.3 * DPR;
+    ctx.beginPath(); ctx.arc(q[0], q[1], 7 * DPR, 0, 6.2832); ctx.stroke();
+    ctx.fillStyle = "rgba(2,4,11,0.55)";
+    const w = ctx.measureText(a.nome).width;
+    ctx.fillRect(q[0] + 12 * DPR, q[1] - 9 * DPR, w + 8 * DPR, 18 * DPR);
+    ctx.fillStyle = "#fde68a"; ctx.fillText(a.nome, q[0] + 16 * DPR, q[1]);
+  }
+  // centro della Galassia
+  const gc = mondo(266.405, -28.936);
+  if (visibile(gc)) { const q = proietta(gc, 266.405, -28.936); if (q) { ctx.fillStyle = "rgba(255,237,180,0.85)"; ctx.fillText("✦ centro della Galassia", q[0] + 8 * DPR, q[1]); } }
+}
+
+// ======================================================================= ascolto di un lampo famoso
+const audioEl = document.getElementById("audio");
+const cc = document.getElementById("curva");
+const cctx = cc.getContext("2d");
+function apriAlbum(v) {
+  document.getElementById("album").style.display = v ? "block" : "none";
+  document.getElementById("info").style.display = v || !st.pannelli ? "none" : "block";
+  document.getElementById("b_album").classList.toggle("attivo", v);
+  if (!v) fermaAscolto();
+}
+function ascolta(a) {
+  ascolto = a;
+  st.gioca = false; document.getElementById("b_play").textContent = "Riparti";
+  // tutti i lampi fino a questo compreso
+  const i = EV.findIndex(x => "GRB" + x[6] === "GRB" + a.chiave.slice(2));
+  if (i >= 0 && st.indice <= i) ricomincia(EV[i][0] + 1);
+  if (a.ra !== null && vista === 0) { const p = mondo(a.ra, a.dec); cam.verso = [Math.atan2(p[1], p[0]), Math.asin(p[2]) * 0.9]; cam.giraAuto = false; }
+  document.getElementById("a_titolo").textContent = a.nome + (a.z ? ` – la sua luce ha viaggiato ${luceTesto(a.z)}` : "");
+  let testo = a.testo;
+  if (a.msun) testo += ` Energia liberata (se uguale in tutte le direzioni): come ${a.msun >= 0.01 ? num(a.msun, 2) : a.msun.toExponential(1).replace(".", ",")} volte la massa del Sole trasformata in luce.`;
+  if (a.lento > 1.05) testo += ` Qui il tempo scorre ${Math.round(a.lento)} volte più veloce.`;
+  document.getElementById("a_testo").textContent = testo;
+  const asc = document.getElementById("ascolto");
+  asc.style.display = "block";
+  asc.style.bottom = (document.getElementById("comandi").offsetHeight + 46) + "px";
+  audioEl.src = "suoni/" + a.wav;
+  audioEl.currentTime = 0;
+  audioEl.play().catch(() => {});
+  for (const b of document.querySelectorAll("#lista button")) b.classList.toggle("attivo", b.dataset.chiave === a.chiave);
+}
+function fermaAscolto() {
+  ascolto = null; audioEl.pause();
+  document.getElementById("ascolto").style.display = "none";
+  for (const b of document.querySelectorAll("#lista button")) b.classList.remove("attivo");
+}
+audioEl.addEventListener("ended", () => { for (const b of document.querySelectorAll("#lista button")) b.classList.remove("attivo"); });
+function intensitaOra() {
+  if (!ascolto || !audioEl.duration) return 0;
+  const f = audioEl.currentTime / audioEl.duration;
+  const k = Math.min(ascolto.y.length - 1, Math.floor(f * ascolto.y.length));
+  return ascolto.y[k] || 0;
+}
+function disegnaCurva() {
+  if (!ascolto) return;
+  const w = cc.width = Math.round(cc.clientWidth * DPR), h = cc.height = Math.round(cc.clientHeight * DPR);
+  cctx.clearRect(0, 0, w, h);
+  const y = ascolto.y, n = y.length, mx = Math.max(...y, 1e-6);
+  const f = audioEl.duration ? audioEl.currentTime / audioEl.duration : 0;
+  const fin = Math.floor(f * n);
+  // tutta la curva in grigio, la parte già ascoltata colorata (il colore segue i fotoni energetici)
+  cctx.strokeStyle = "rgba(148,163,184,0.35)"; cctx.lineWidth = 1.2 * DPR;
+  cctx.beginPath();
+  for (let k = 0; k < n; k++) { const x = k / (n - 1) * w, yy = h - 6 * DPR - (y[k] / mx) * (h - 14 * DPR); k ? cctx.lineTo(x, yy) : cctx.moveTo(x, yy); }
+  cctx.stroke();
+  for (let k = 1; k <= fin && k < n; k++) {
+    const x0 = (k - 1) / (n - 1) * w, x1 = k / (n - 1) * w;
+    const y0 = h - 6 * DPR - (y[k - 1] / mx) * (h - 14 * DPR), y1 = h - 6 * DPR - (y[k] / mx) * (h - 14 * DPR);
+    const d = ascolto.duro[k];
+    const col = `rgb(${Math.round(251 - 195 * d)},${Math.round(146 + 43 * d)},${Math.round(60 + 188 * d)})`;
+    cctx.fillStyle = col.replace("rgb", "rgba").replace(")", ",0.25)");
+    cctx.fillRect(x0, y1, x1 - x0 + 0.5, h - 6 * DPR - y1);
+    cctx.strokeStyle = col; cctx.lineWidth = 2 * DPR;
+    cctx.beginPath(); cctx.moveTo(x0, y0); cctx.lineTo(x1, y1); cctx.stroke();
+  }
+  const xc = f * w;
+  cctx.strokeStyle = "rgba(253,230,138,0.9)"; cctx.lineWidth = 1.5 * DPR;
+  cctx.beginPath(); cctx.moveTo(xc, 0); cctx.lineTo(xc, h); cctx.stroke();
+  // asse del tempo
+  cctx.fillStyle = "#94a3b8"; cctx.font = `${11 * DPR}px Ubuntu, system-ui, sans-serif`;
+  const t0 = ascolto.t[0], t1 = ascolto.t[n - 1];
+  cctx.fillText(`${num(t0, t1 - t0 < 10 ? 1 : 0)} s`, 4 * DPR, 12 * DPR);
+  const tx = `${num(t1, t1 - t0 < 10 ? 1 : 0)} s dal segnale di Fermi`; cctx.fillText(tx, w - cctx.measureText(tx).width - 4 * DPR, 12 * DPR);
+}
+function disegnaAscolto(ora) {
+  if (!ascolto || ascolto.ra === null) return;
+  const p = mondo(ascolto.ra, ascolto.dec);
+  if (!visibile(p)) return;
+  const q = proietta(p, ascolto.ra, ascolto.dec); if (!q) return;
+  const I = Math.min(1.5, intensitaOra() / Math.max(...ascolto.y, 1e-6));
+  if (I <= 0.01) return;
+  const d = ascolto.duro[Math.min(ascolto.duro.length - 1, Math.floor((audioEl.currentTime / (audioEl.duration || 1)) * ascolto.duro.length))] || 0;
+  const c = [Math.round(251 - 195 * d), Math.round(146 + 43 * d), Math.round(60 + 188 * d)];
+  ctx.globalCompositeOperation = "lighter";
+  const R = (30 + 140 * I) * DPR;
+  const gr = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], R);
+  gr.addColorStop(0, `rgba(255,255,255,${Math.min(1, 0.35 + I)})`);
+  gr.addColorStop(0.2, `rgba(${c[0]},${c[1]},${c[2]},${0.7 * Math.min(1, I + 0.2)})`);
+  gr.addColorStop(1, `rgba(${c[0]},${c[1]},${c[2]},0)`);
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(q[0], q[1], R, 0, 6.2832); ctx.fill();
+  const ph = (ora / 1000) % 1;
+  ctx.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},${(1 - ph) * 0.6 * Math.min(1, I + 0.2)})`; ctx.lineWidth = 2 * DPR;
+  ctx.beginPath(); ctx.arc(q[0], q[1], R * (0.4 + ph), 0, 6.2832); ctx.stroke();
+  ctx.globalCompositeOperation = "source-over";
+}
+
+// ======================================================================= ciclo principale
+let prec = performance.now();
+function ciclo(ora) {
+  const dt = Math.min(0.1, (ora - prec) / 1000); prec = ora;
+  if (cam.verso) {           // la telecamera gira verso il lampo che si ascolta
+    let dy = cam.verso[0] - cam.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    cam.yaw += dy * Math.min(1, dt * 2.5); cam.pitch += (cam.verso[1] - cam.pitch) * Math.min(1, dt * 2.5);
+    if (Math.abs(dy) < 0.002 && Math.abs(cam.verso[1] - cam.pitch) < 0.002) cam.verso = null;
+  } else if (cam.giraAuto && !trascina && vista === 0) cam.yaw += dt * 0.03;
+  aggiornaCamera();
+  if (st.gioca) {
+    st.t += dt * ANNO / st.secPerAnno;
+    if (st.t > T1) {
+      if (QUIETO) ricomincia(); else { st.t = T1; st.gioca = false; document.getElementById("b_play").textContent = "Riparti"; }
+    }
+    avanzaFino(st.t, true);
+  }
+  disegnaGL();
+  ctx.clearRect(0, 0, W, H);
+  disegnaPunti();
+  disegnaLampi(ora);
+  if (!QUIETO) disegnaNomi();
+  disegnaAscolto(ora);
+  disegnaCurva();
+  const d = new Date(st.t * 1000);
+  document.getElementById("anno").textContent = d.getUTCFullYear();
+  document.getElementById("mese").textContent = MESI[d.getUTCMonth()];
+  document.getElementById("n_lunghi").textContent = st.n[0].toLocaleString("it-IT");
+  document.getElementById("n_corti").textContent = st.n[1].toLocaleString("it-IT");
+  document.getElementById("n_z").textContent = st.n[2].toLocaleString("it-IT");
+  document.getElementById("avanz").style.width = (100 * (st.t - T0) / (T1 - T0)).toFixed(2) + "%";
+  requestAnimationFrame(ciclo);
+}
+
+// ======================================================================= comandi
+let trascina = false, ux = 0, uy = 0;
+cv.addEventListener("pointerdown", e => { if (vista === 1) return; trascina = true; ux = e.clientX; uy = e.clientY; cv.classList.add("trascina"); cv.setPointerCapture(e.pointerId); cam.giraAuto = false; cam.verso = null; });
+cv.addEventListener("pointerup", () => { trascina = false; cv.classList.remove("trascina"); });
+cv.addEventListener("pointermove", e => {
+  if (trascina) {
+    cam.yaw -= (e.clientX - ux) * 0.005; cam.pitch = Math.max(-1.45, Math.min(1.45, cam.pitch + (e.clientY - uy) * 0.005));
+    ux = e.clientX; uy = e.clientY;
+  } else schedaLampo(e.clientX * DPR, e.clientY * DPR, e.clientX, e.clientY);
+});
+cv.addEventListener("dblclick", () => { cam.giraAuto = !cam.giraAuto; });
+cv.addEventListener("wheel", e => { e.preventDefault(); cam.dist = Math.max(1.35, Math.min(8, cam.dist * Math.exp(e.deltaY * 0.001))); }, { passive: false });
+addEventListener("keydown", e => {
+  if (QUIETO) return;
+  // regola dei programmi 3D: le frecce servono a SPOSTARSI (avanti/indietro, sinistra/destra)
+  if (e.key === "ArrowUp") cam.dist = Math.max(1.35, cam.dist * 0.94);
+  else if (e.key === "ArrowDown") cam.dist = Math.min(8, cam.dist / 0.94);
+  else if (e.key === "ArrowLeft") { cam.yaw += 0.06; cam.giraAuto = false; }
+  else if (e.key === "ArrowRight") { cam.yaw -= 0.06; cam.giraAuto = false; }
+  else if (e.key === " ") { premiPlay(); e.preventDefault(); }
+  else if (e.key === "h" || e.key === "H") pannelli(!st.pannelli);
+  else if (e.key === "m" || e.key === "M") cambiaVista();
+});
+function schedaLampo(x, y, cx, cy) {
+  const el = document.getElementById("scheda");
+  let best = -1, bd = 12 * DPR;
+  for (let i = 0; i < st.indice; i++) {
+    if (!mostra(i)) continue;
+    const p = POS.subarray(i * 3, i * 3 + 3); if (!visibile(p)) continue;
+    const q = proietta(p, EV[i][1], EV[i][2]); if (!q) continue;
+    const dd = Math.hypot(q[0] - x, q[1] - y); if (dd < bd) { bd = dd; best = i; }
+  }
+  if (best < 0) { el.style.display = "none"; return; }
+  const e = EV[best], f = FAMOSI["GRB" + e[6]];
+  let s = `<b>${f ? f.nome : "GRB " + e[6]}</b> – ${dataTesto(e[0])}<br>`;
+  s += e[3] >= 0 ? `durata ${num(e[3], e[3] < 2 ? 2 : 1)} s (${corto(best) ? "corto" : "lungo"})<br>` : "";
+  s += `fluenza ${Math.pow(10, e[4]).toExponential(1).replace(".", ",")} erg/cm²`;
+  if (e[5] > 0) s += `<br>redshift ${num(e[5], 3)}: luce partita ${luceTesto(e[5])} fa`;
+  s += `<br><span style="color:#94a3b8">RA ${num(e[1], 1)}°, Dec ${num(e[2], 1)}°</span>`;
+  el.innerHTML = s;
+  el.style.display = "block"; el.style.left = (cx + 16) + "px"; el.style.top = (cy + 12) + "px";
+}
+function premiPlay() {
+  if (st.t >= T1) ricomincia();
+  st.gioca = !st.gioca;
+  document.getElementById("b_play").textContent = st.gioca ? "Pausa" : "Riparti";
+  if (st.gioca && ascolto) fermaAscolto();
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+}
+function pannelli(v) {
+  st.pannelli = v;
+  for (const id of ["conti", "data"]) document.getElementById(id).classList.toggle("nascosto", !v);
+  document.getElementById("info").classList.toggle("nascosto", !v);
+  document.getElementById("b_pannelli").classList.toggle("attivo", !v);
+}
+function cambiaVista() {
+  vista = 1 - vista;
+  document.getElementById("b_vista").textContent = vista ? "Globo" : "Mappa";
+  cv.style.cursor = vista ? "default" : "";
+}
+document.getElementById("b_play").onclick = premiPlay;
+document.getElementById("b_inizio").onclick = () => { fermaAscolto(); ricomincia(); st.gioca = true; document.getElementById("b_play").textContent = "Pausa"; };
+document.getElementById("b_fine").onclick = () => { ricomincia(T1); st.gioca = false; document.getElementById("b_play").textContent = "Riparti"; };
+document.getElementById("s_vel").onchange = e => { st.secPerAnno = +e.target.value; };
+document.getElementById("b_vista").onclick = cambiaVista;
+document.getElementById("c_lunghi").onchange = e => { st.mostraL = e.target.checked; };
+document.getElementById("c_corti").onchange = e => { st.mostraC = e.target.checked; };
+document.getElementById("c_suono").onchange = e => {
+  if (e.target.checked) { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); }
+  else if (audioCtx) audioCtx.suspend();
+};
+document.getElementById("b_album").onclick = () => apriAlbum(document.getElementById("album").style.display !== "block");
+document.getElementById("b_pannelli").onclick = () => pannelli(!st.pannelli);
+document.getElementById("linea").onclick = e => {
+  const r = e.currentTarget.getBoundingClientRect();
+  ricomincia(T0 + (T1 - T0) * Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)));
+};
+
+// album e testi dei risultati
+(function () {
+  const lista = document.getElementById("lista");
+  for (const a of INFO.album) {
+    const b = document.createElement("button");
+    b.className = "lampo"; b.dataset.chiave = a.chiave;
+    const quando = a.z ? `luce partita ${luceTesto(a.z)} fa` : "";
+    b.innerHTML = `<b>${a.nome}</b><span>${a.testo.split(". ")[0].replace(/\.$/, "")}.${quando ? " " + quando[0].toUpperCase() + quando.slice(1) + "." : ""}</span>`;
+    b.onclick = () => (ascolto && ascolto.chiave === a.chiave && !audioEl.paused) ? fermaAscolto() : ascolta(a);
+    lista.appendChild(b);
+  }
+  if (!INFO.album.length) lista.innerHTML = "<p class='piccolo'>Nessuna curva di luce disponibile.</p>";
+  const f = INFO.famiglie, iso = INFO.isotropia;
+  const r = [];
+  r.push(`<p class="risultato">${INFO.n.toLocaleString("it-IT")} lampi dal 2008. Due famiglie: i corti durano circa ${num(f.centri[0], 1)} secondi, ` +
+         `i lunghi circa ${Math.round(f.centri[1])} secondi.</p>`);
+  r.push(`<p class="risultato">Verso il centro della Galassia: ${num(iso.gc, 1)} sigma; sul piano della Via Lattea: ${num(iso.piano, 1)} sigma. ` +
+         `Cioè nessuna preferenza: arrivano da tutto l'universo.</p>`);
+  r.push(`<p class="risultato">${INFO.con_z} lampi hanno la distanza misurata (cornice gialla).</p>`);
+  document.getElementById("risultati").innerHTML = r.join("");
+  document.getElementById("fonti").innerHTML = "Dati: " + INFO.fonti.slice(0, 3).join(" · ") + `<br>Pagina creata il ${INFO.creato}.`;
+})();
+
+if (QUIETO) { pannelli(false); for (const id of ["comandi", "linea", "info"]) document.getElementById(id).classList.add("nascosto"); st.secPerAnno = 12; }
+if (MODO === "salvaschermo") { document.body.style.cursor = "none"; cv.style.cursor = "none"; }
+if (PARAM.get("vista") === "mappa") cambiaVista();
+aggiornaCamera();
+requestAnimationFrame(ciclo);
+window.CIELO = { st, cam, ricomincia, avanzaFino, ascolta, fermaAscolto, cambiaVista, T0, T1, N_EV, INFO, get vista() { return vista; } };   // per le prove automatiche
+</script>
+</body>
+</html>
