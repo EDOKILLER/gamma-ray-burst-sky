@@ -1,7 +1,17 @@
-# Il cielo dei lampi gamma 1.0
+# Il cielo dei lampi gamma 1.1
 
 I lampi gamma registrati dal Gamma-ray Burst Monitor del telescopio spaziale Fermi dal 2008: guardarli arrivare, ascoltarli, capirli.
 © 2026 Edoardo Battistel · licenza BSD-3
+
+## Novità della 1.1 (8/12/2026)
+- La pagina «Il cielo che lampeggia» si adatta alla misura vera della finestra (anche ~1380 × 670 punti, come sullo schermo
+  ingrandito con il dock): i riquadri non si coprono più. I comandi stanno su una riga, la linea del tempo e la firma
+  sopra i comandi, le colonne laterali finiscono sopra la linea del tempo, il riquadro «Ascolta» va nello spazio libero
+  in basso e il cielo si sposta nella zona libera sopra di lui (il lampo che si ascolta resta visibile).
+- Nella mappa l'ovale si mette nello spazio libero fra i riquadri senza finirci sotto; con «Riquadri» (o H) torna grande.
+- Provata a 1100×620, 1280×600, 1380×670, 1600×900 e 1920×1000, in tutti gli stati (normale, elenco aperto,
+  ascolto, mappa, senza riquadri): nessun riquadro sovrapposto o fuori dallo schermo.
+- Calcoli, suoni e finestra uguali alla 1.0.
 
 ## Cosa fa
 - **Il cielo che lampeggia** (pagina WebGL): il cielo intero con la Via Lattea, come globo 3D girevole o come mappa di Mollweide (pulsante «Mappa», tasto M). I 4436 lampi del catalogo GBM si accendono nell'ordine vero e nel punto vero in cui sono arrivati, con un lampo di luce e un'onda che si allarga: arancioni = lunghi (> 2 s, stelle giganti che crollano), azzurri = corti (< 2 s, stelle di neutroni che si fondono); grandezza = luce arrivata (fluenza); cornice gialla = distanza misurata. Riquadro con l'ultimo lampo (durata, tempo di viaggio della luce), scheda di ogni lampo al passaggio del mouse, suono facoltativo (una nota per lampo), velocità regolabile.

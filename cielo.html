@@ -8,7 +8,7 @@
   html, body { margin: 0; height: 100%; background: #02030a; overflow: hidden; font-family: "Ubuntu", "Segoe UI", system-ui, sans-serif; color: #e5e7eb; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #gl { z-index: 0; } #sopra { z-index: 1; cursor: grab; } #sopra.trascina { cursor: grabbing; }
-  .pannello { position: absolute; z-index: 2; background: rgba(8, 10, 26, 0.74); border: 1px solid rgba(148, 163, 184, 0.18);
+  .pannello { box-sizing: border-box; position: absolute; z-index: 2; background: rgba(8, 10, 26, 0.74); border: 1px solid rgba(148, 163, 184, 0.18);
               border-radius: 14px; backdrop-filter: blur(6px); padding: 14px 18px; font-size: 15px; line-height: 1.4; }
   #data { top: 18px; left: 50%; transform: translateX(-50%); text-align: center; padding: 10px 26px; }
   #data .anno { font-size: 44px; font-weight: 700; letter-spacing: 1px; color: #fde68a; font-variant-numeric: tabular-nums; }
@@ -19,7 +19,7 @@
   #conti .num { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
   h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; color: #94a3b8; font-weight: 600; }
   #ultimo { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(148,163,184,0.2); font-size: 14px; color: #fcd34d; min-height: 62px; }
-  #comandi { bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; max-width: 94vw; }
+  #comandi { bottom: 18px; left: 0; right: 0; margin: 0 auto; width: max-content; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; max-width: 94vw; }
   button, select { font: inherit; font-size: 15px; color: #e5e7eb; background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148,163,184,0.35);
                    border-radius: 9px; padding: 7px 13px; cursor: pointer; }
   button:hover { background: rgba(51, 65, 85, 0.95); } button.attivo { background: #b45309; border-color: #f59e0b; color: #fff; }
@@ -32,8 +32,12 @@
   #album { top: 18px; right: 18px; width: 360px; max-height: calc(100vh - 160px); overflow-y: auto; font-size: 14px; display: none; }
   #album button.lampo { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 9px 12px; }
   #album button.lampo b { color: #fde68a; } #album button.lampo span { display: block; font-size: 12.5px; color: #94a3b8; }
-  #ascolto { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); bottom: 160px; width: max(520px, min(860px, calc(100vw - 820px))); display: none; padding: 12px 16px 10px; }
+  #ascolto { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); bottom: 160px; width: 600px; display: none; padding: 12px 16px 10px; }
   #ascolto canvas { position: static; width: 100%; height: 130px; }
+  #ascolto.basso canvas { height: 78px; } #ascolto.basso .testo { font-size: 13px; margin: 2px 0 4px; } #ascolto.basso .titolo { font-size: 15px; }
+  #comandi.compatto { gap: 5px; padding: 8px 10px; } #comandi.compatto button, #comandi.compatto select { font-size: 13.5px; padding: 5px 9px; }
+  #comandi.compatto label { font-size: 13px; gap: 3px; } #comandi.compatto input[type=checkbox] { width: 16px; height: 16px; }
+  .pannello.stretto { font-size: 13.5px; padding: 10px 13px; } #data.stretto .anno { font-size: 34px; } #data.stretto .mese { font-size: 14px; }
   #ascolto .titolo { font-size: 17px; color: #fde68a; font-weight: 600; } #ascolto .testo { font-size: 14px; color: #cbd5e1; margin: 4px 0 8px; }
   #scheda { position: absolute; z-index: 3; display: none; max-width: 300px; font-size: 14px; pointer-events: none; }
   #firma { position: absolute; z-index: 2; right: 14px; bottom: 8px; font-size: 12px; color: #64748b; }
@@ -153,7 +157,7 @@ function aggiornaCamera() {
   const su = cross(destra, avanti);
   base = { pos, avanti, destra, su };
 }
-let W = 0, H = 0, DPR = 1, SCALA = 1, MR = 1;   // MR: raggio della mappa in pixel (semiasse minore)
+let W = 0, H = 0, DPR = 1, SCALA = 1, MR = 1, CY = 0, CX = 0;   // MR: raggio della mappa in pixel; CY: centro verticale del cielo (pixel)
 function proietta(p, ra, dec) {
   if (vista === 1) {
     const phi = dec * RAD;
@@ -161,13 +165,13 @@ function proietta(p, ra, dec) {
     const lam = (r360 > 180 ? 360 - r360 : -r360) * RAD;       // RA cresce verso sinistra, come nel cielo
     let th = phi;
     for (let k = 0; k < 8; k++) { const f = 2 * th + Math.sin(2 * th) - Math.PI * Math.sin(phi); th -= f / (2 + 2 * Math.cos(2 * th) + 1e-9); }
-    return [W / 2 + MR * 2 * Math.SQRT2 / Math.PI * lam * Math.cos(th), H / 2 - MR * Math.SQRT2 * Math.sin(th), 1];
+    return [CX + MR * 2 * Math.SQRT2 / Math.PI * lam * Math.cos(th), CY - MR * Math.SQRT2 * Math.sin(th), 1];
   }
   const r = [p[0] - base.pos[0], p[1] - base.pos[1], p[2] - base.pos[2]];
   const z = dot(r, base.avanti);
   if (z <= 0.01) return null;
   const f = SCALA / z;
-  return [W / 2 + dot(r, base.destra) * f, H / 2 - dot(r, base.su) * f, z];
+  return [W / 2 + dot(r, base.destra) * f, CY - dot(r, base.su) * f, z];
 }
 function visibile(p) {
   if (vista === 1) return true;
@@ -181,7 +185,7 @@ const VS = `attribute vec2 p; varying vec2 q; void main(){ q = p; gl_Position = 
 const FS = `
 precision highp float;
 varying vec2 q;
-uniform vec3 uPos, uAv, uDe, uSu; uniform float uF, uAsp, uVista, uMR; uniform vec2 uRis;
+uniform vec3 uPos, uAv, uDe, uSu; uniform float uF, uAsp, uVista, uMR, uOff, uOffX; uniform vec2 uRis;
 const mat3 RG = mat3(-0.0548755604, 0.4941094279, -0.8676661490,
                      -0.8734370902, -0.4448296300, -0.1980763734,
                      -0.4838350155, 0.7469822445, 0.4559837762);
@@ -223,7 +227,7 @@ void main(){
   vec3 col;
   if (uVista > 0.5) {
     // mappa di Mollweide: semiassi 2*sqrt2*R e sqrt2*R
-    vec2 px = (q * 0.5) * uRis;                 // pixel dal centro
+    vec2 px = vec2(q.x - uOffX, q.y + uOff) * 0.5 * uRis;   // pixel dal centro del cielo (spostato da disponi())
     float x = px.x / uMR, y = px.y / uMR;
     float th = asin(clamp(y / 1.41421356, -1.0, 1.0));
     float c = cos(th);
@@ -235,7 +239,7 @@ void main(){
     float bordo = smoothstep(3.14159265 - 0.012 / max(c, 0.05), 3.14159265, abs(lam));
     col = mix(stelle(normalize(vec3(q, 1.3))) * 0.5, cielo(e) + vec3(0.25, 0.4, 0.9) * bordo * 0.5, dentro);
   } else {
-    vec2 s = vec2(q.x * uAsp, q.y);
+    vec2 s = vec2(q.x * uAsp, q.y + uOff);
     vec3 dir = normalize(uAv * uF + uDe * s.x + uSu * s.y);
     vec3 o = uPos;
     float b = dot(o, dir), c = dot(o, o) - 1.0, disc = b*b - c;
@@ -272,7 +276,7 @@ if (gl) {
   const loc = gl.getAttribLocation(prog, "p");
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  for (const n of ["uPos", "uAv", "uDe", "uSu", "uF", "uAsp", "uVista", "uMR", "uRis"]) uni[n] = gl.getUniformLocation(prog, n);
+  for (const n of ["uPos", "uAv", "uDe", "uSu", "uF", "uAsp", "uVista", "uMR", "uOff", "uOffX", "uRis"]) uni[n] = gl.getUniformLocation(prog, n);
 }
 
 // ======================================================================= suono dei lampi che arrivano
@@ -346,14 +350,98 @@ function mostraUltimo(i) {
 // ======================================================================= disegno
 const cv = document.getElementById("sopra");
 const ctx = cv.getContext("2d");
+// ======================================================================= disposizione dei riquadri
+// Misura i riquadri e li sistema nello spazio libero, a ogni misura della finestra (sullo schermo di Edoardo,
+// ingrandito e con il dock, la pagina è solo ~1380 × 670 punti). Nessun riquadro deve coprirne un altro.
+function vis(id) { const e = document.getElementById(id); return e && getComputedStyle(e).display !== "none" && !e.classList.contains("nascosto"); }
+function rett(id) { return document.getElementById(id).getBoundingClientRect(); }
+function disponi() {
+  const w = innerWidth, h = innerHeight;
+  const com = document.getElementById("comandi"), linea = document.getElementById("linea"), firma = document.getElementById("firma");
+  const stretto = w < 1500 || h < 760;
+  com.classList.toggle("compatto", stretto);
+  for (const id of ["conti", "info", "album", "ascolto", "data"]) document.getElementById(id).classList.toggle("stretto", w < 1300 || h < 700);
+  // colonne laterali: più strette sugli schermi piccoli
+  const larg = w < 1200 ? 280 : w < 1450 ? 310 : 350;
+  for (const id of ["info", "album"]) document.getElementById(id).style.width = larg + "px";
+  document.getElementById("conti").style.maxWidth = (w < 1200 ? 280 : 330) + "px";
+  // comandi in basso, linea del tempo e firma subito sopra
+  let ctop = h;
+  if (vis("comandi")) { com.style.maxWidth = (w - 24) + "px"; ctop = com.getBoundingClientRect().top; }
+  const sotto = h - ctop;
+  linea.style.bottom = (sotto + 12) + "px";
+  let limite = ctop;
+  if (vis("linea")) limite = h - (sotto + 12) - 6 - 8;
+  firma.style.bottom = (h - limite + 2) + "px";
+  if (vis("firma")) limite = Math.min(limite, firma.getBoundingClientRect().top - 6);
+  if (!vis("comandi") && !vis("linea")) { firma.style.bottom = "8px"; limite = Math.min(h - 8, firma.getBoundingClientRect().top - 6); }
+  // colonne laterali che finiscono sopra la linea del tempo
+  for (const id of ["info", "album"]) document.getElementById(id).style.maxHeight = Math.max(120, limite - 18 - 8) + "px";
+  const destra = vis("info") ? rett("info") : vis("album") ? rett("album") : null;
+  const sinistra = vis("conti") ? rett("conti") : null;
+  const x0 = 16, x1 = destra ? destra.left - 12 : w - 16;
+  // data: in alto, al centro dello spazio fra le colonne
+  if (vis("data")) {
+    const d = document.getElementById("data");
+    const sx = sinistra ? sinistra.right + 12 : 16;
+    d.style.left = ((sx + x1) / 2) + "px";
+  }
+  // riquadro dell'ascolto: in basso, fra le colonne, sopra la linea del tempo
+  let libero = limite;
+  const asc = document.getElementById("ascolto");
+  if (vis("ascolto")) {
+    asc.classList.toggle("basso", h < 760);
+    asc.style.transform = "none";
+    asc.style.bottom = (h - limite + 4) + "px";
+    let a = x0;
+    asc.style.left = a + "px"; asc.style.width = Math.max(300, Math.min(900, x1 - a)) + "px";
+    let r = asc.getBoundingClientRect();
+    if (sinistra && r.top < sinistra.bottom + 8) {             // non sotto «Lampi arrivati finora»
+      a = sinistra.right + 12;
+      asc.style.left = a + "px"; asc.style.width = Math.max(300, Math.min(900, x1 - a)) + "px";
+      r = asc.getBoundingClientRect();
+    }
+    if (x1 - a > 900) { asc.style.left = (a + (x1 - a - 900) / 2) + "px"; r = asc.getBoundingClientRect(); }
+    libero = r.top - 8;
+  }
+  // il cielo al centro dello spazio libero fra la data e il riquadro in basso
+  const alto = vis("data") ? rett("data").bottom + 6 : 8;
+  const cyCss = Math.max(h * 0.3, Math.min(h / 2, (alto + libero) / 2));
+  CY = cyCss * DPR;
+  const hLibero = Math.max(160, libero - alto) * DPR;
+  MR = Math.min(W * 0.92 / (4 * Math.SQRT2), hLibero * 0.98 / (2 * Math.SQRT2), H * 0.74 / (2 * Math.SQRT2));
+  CX = W / 2;
+  if (vista === 1) {
+    // mappa: centro nello spazio libero all'altezza del centro, poi ovale più piccolo finché non tocca i riquadri
+    const lati = [sinistra, destra].filter(Boolean);
+    let sx = 8, dx = w - 8;
+    for (const r of lati) if (r.top < cyCss && r.bottom > cyCss) { if (r.left < w / 2) sx = Math.max(sx, r.right + 8); else dx = Math.min(dx, r.left - 8); }
+    let cx = (sx + dx) / 2, mr = Math.min(MR / DPR, (dx - sx) / (4 * Math.SQRT2));
+    const tocca = (m) => {
+      for (let k = 0; k < 72; k++) {
+        const t = k / 72 * 2 * Math.PI, px = cx + 2 * Math.SQRT2 * m * Math.cos(t), py = cyCss - Math.SQRT2 * m * Math.sin(t);
+        for (const r of lati) if (px > r.left - 4 && px < r.right + 4 && py > r.top - 4 && py < r.bottom + 4) return true;
+      }
+      return false;
+    };
+    while (mr > 60 && tocca(mr)) mr *= 0.96;
+    MR = mr * DPR; CX = cx * DPR;
+  }
+  SCALA = Math.min(H / 2, hLibero * 0.8) / Math.tan(25 * RAD);
+  cam.fuoco = SCALA / (H / 2);          // lo shader usa la stessa scala dei punti
+}
+let contaDisponi = 0;
+
 function ridimensiona() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = cv.width = Math.round(innerWidth * DPR); H = cv.height = Math.round(innerHeight * DPR);
   glc.width = W; glc.height = H;
   SCALA = H / 2 / Math.tan(25 * RAD);
   cam.fuoco = 1 / Math.tan(25 * RAD);
+  CY = H / 2; CX = W / 2;
   MR = Math.min(W * 0.92 / (4 * Math.SQRT2), H * 0.74 / (2 * Math.SQRT2));
   if (gl) gl.viewport(0, 0, W, H);
+  disponi();
 }
 addEventListener("resize", ridimensiona);
 ridimensiona();
@@ -363,11 +451,14 @@ function disegnaGL() {
   gl.uniform3fv(uni.uPos, base.pos); gl.uniform3fv(uni.uAv, base.avanti);
   gl.uniform3fv(uni.uDe, base.destra); gl.uniform3fv(uni.uSu, base.su);
   gl.uniform1f(uni.uF, cam.fuoco); gl.uniform1f(uni.uAsp, W / H);
-  gl.uniform1f(uni.uVista, vista); gl.uniform1f(uni.uMR, MR); gl.uniform2f(uni.uRis, W, H);
+  gl.uniform1f(uni.uVista, vista); gl.uniform1f(uni.uMR, MR); gl.uniform1f(uni.uOff, 2 * CY / H - 1); gl.uniform1f(uni.uOffX, 2 * CX / W - 1); gl.uniform2f(uni.uRis, W, H);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
-function raggio(i) { return DPR * (1.2 + Math.max(0, EV[i][4] + 7.2) * 0.9); }
+function raggio(i) {
+  const f = vista === 1 ? Math.max(0.7, Math.min(1, MR / (DPR * 200))) : 1;   // mappa piccola = punti più piccoli
+  return DPR * f * (1.2 + Math.max(0, EV[i][4] + 7.2) * 0.9);
+}
 
 function disegnaPunti() {
   ctx.globalCompositeOperation = "lighter";
@@ -455,6 +546,7 @@ function apriAlbum(v) {
   document.getElementById("info").style.display = v || !st.pannelli ? "none" : "block";
   document.getElementById("b_album").classList.toggle("attivo", v);
   if (!v) fermaAscolto();
+  disponi();
 }
 function ascolta(a) {
   ascolto = a;
@@ -468,9 +560,8 @@ function ascolta(a) {
   if (a.msun) testo += ` Energia liberata (se uguale in tutte le direzioni): come ${a.msun >= 0.01 ? num(a.msun, 2) : a.msun.toExponential(1).replace(".", ",")} volte la massa del Sole trasformata in luce.`;
   if (a.lento > 1.05) testo += ` Qui il tempo scorre ${Math.round(a.lento)} volte più veloce.`;
   document.getElementById("a_testo").textContent = testo;
-  const asc = document.getElementById("ascolto");
-  asc.style.display = "block";
-  asc.style.bottom = (document.getElementById("comandi").offsetHeight + 46) + "px";
+  document.getElementById("ascolto").style.display = "block";
+  disponi();
   audioEl.src = "suoni/" + a.wav;
   audioEl.currentTime = 0;
   audioEl.play().catch(() => {});
@@ -480,6 +571,7 @@ function fermaAscolto() {
   ascolto = null; audioEl.pause();
   document.getElementById("ascolto").style.display = "none";
   for (const b of document.querySelectorAll("#lista button")) b.classList.remove("attivo");
+  disponi();
 }
 audioEl.addEventListener("ended", () => { for (const b of document.querySelectorAll("#lista button")) b.classList.remove("attivo"); });
 function intensitaOra() {
@@ -558,6 +650,7 @@ function ciclo(ora) {
     }
     avanzaFino(st.t, true);
   }
+  if (++contaDisponi % 10 === 0) disponi();
   disegnaGL();
   ctx.clearRect(0, 0, W, H);
   disegnaPunti();
@@ -629,10 +722,12 @@ function pannelli(v) {
   for (const id of ["conti", "data"]) document.getElementById(id).classList.toggle("nascosto", !v);
   document.getElementById("info").classList.toggle("nascosto", !v);
   document.getElementById("b_pannelli").classList.toggle("attivo", !v);
+  disponi();
 }
 function cambiaVista() {
   vista = 1 - vista;
   document.getElementById("b_vista").textContent = vista ? "Globo" : "Mappa";
+  disponi();
   cv.style.cursor = vista ? "default" : "";
 }
 document.getElementById("b_play").onclick = premiPlay;
@@ -679,9 +774,11 @@ document.getElementById("linea").onclick = e => {
 if (QUIETO) { pannelli(false); for (const id of ["comandi", "linea", "info"]) document.getElementById(id).classList.add("nascosto"); st.secPerAnno = 12; }
 if (MODO === "salvaschermo") { document.body.style.cursor = "none"; cv.style.cursor = "none"; }
 if (PARAM.get("vista") === "mappa") cambiaVista();
+if (window.ResizeObserver) new ResizeObserver(disponi).observe(document.getElementById("comandi"));
+disponi();
 aggiornaCamera();
 requestAnimationFrame(ciclo);
-window.CIELO = { st, cam, ricomincia, avanzaFino, ascolta, fermaAscolto, cambiaVista, T0, T1, N_EV, INFO, get vista() { return vista; } };   // per le prove automatiche
+window.CIELO = { st, cam, ricomincia, avanzaFino, ascolta, fermaAscolto, cambiaVista, T0, T1, N_EV, INFO, get vista() { return vista; }, get CY() { return CY / DPR; }, disponi };   // per le prove automatiche
 </script>
 </body>
 </html>
