@@ -39,6 +39,15 @@
   #comandi.compatto label { font-size: 13px; gap: 3px; } #comandi.compatto input[type=checkbox] { width: 16px; height: 16px; }
   .pannello.stretto { font-size: 13.5px; padding: 10px 13px; } #data.stretto .anno { font-size: 34px; } #data.stretto .mese { font-size: 14px; }
   #ascolto .titolo { font-size: 17px; color: #fde68a; font-weight: 600; } #ascolto .testo { font-size: 14px; color: #cbd5e1; margin: 4px 0 8px; }
+  #viaggio { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; display: none; background: #02030a; cursor: default; }
+  #v_hud { z-index: 4; top: 18px; left: 18px; width: 360px; display: none; }
+  #v_hud .grande { font-size: 30px; font-weight: 700; color: #fde68a; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  #v_hud .riga { margin: 6px 0; } #v_hud .piccolo { color: #94a3b8; font-size: 13px; }
+  #v_barra { height: 5px; background: rgba(148,163,184,0.25); border-radius: 3px; margin-top: 10px; } #v_barra div { height: 100%; width: 0; background: linear-gradient(90deg, #fde68a, #fb923c); border-radius: 3px; }
+  #v_comandi { z-index: 4; bottom: 18px; left: 0; right: 0; margin: 0 auto; width: max-content; display: none; gap: 8px; }
+  #v_arrivo { z-index: 4; right: 18px; bottom: 18px; width: 380px; display: none; font-size: 14px; }
+  #v_arrivo b { color: #fde68a; }
+  #a_viaggio { margin-top: 6px; display: none; }
   #scheda { position: absolute; z-index: 3; display: none; max-width: 300px; font-size: 14px; pointer-events: none; }
   #firma { position: absolute; z-index: 2; right: 14px; bottom: 8px; font-size: 12px; color: #64748b; }
   #avviso { position: absolute; z-index: 4; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; font-size: 20px; padding: 40px; }
@@ -78,6 +87,7 @@
   <div class="titolo" id="a_titolo"></div>
   <div class="testo" id="a_testo"></div>
   <canvas id="curva"></canvas>
+  <button id="a_viaggio">Viaggio verso questo lampo</button>
 </div>
 
 <div id="linea" title="Clic per saltare a una data"><div id="avanz"></div></div>
@@ -101,6 +111,17 @@
   <button id="b_pannelli" title="Nasconde i riquadri (tasto H)">Riquadri</button>
 </div>
 
+<canvas id="viaggio"></canvas>
+<div id="v_hud" class="pannello">
+  <h3 id="v_nome">Viaggio verso un lampo</h3>
+  <div class="riga">Distanza da noi (oggi)</div><div class="grande" id="v_dist">0</div>
+  <div class="riga">La luce che vediamo qui è partita</div><div class="grande" id="v_tempo">adesso</div>
+  <div class="riga" id="v_eta">L'universo ha 13,8 miliardi di anni</div>
+  <div class="piccolo" id="v_spiega">Più lontano guardiamo, più indietro nel tempo: le galassie lontane le vediamo giovani, più piccole e più azzurre.</div>
+  <div id="v_barra"><div id="v_avanz"></div></div>
+</div>
+<div id="v_arrivo" class="pannello"></div>
+<div id="v_comandi" class="pannello"><button id="v_pausa">Pausa</button><button id="v_rifai">Da capo</button><button id="v_esci">Torna al cielo (Esc)</button></div>
 <div id="scheda" class="pannello"></div>
 <div id="firma">Il cielo dei lampi gamma · © 2026 Edoardo Battistel</div>
 <div id="avviso" class="pannello"></div>
@@ -560,6 +581,7 @@ function ascolta(a) {
   if (a.msun) testo += ` Energia liberata (se uguale in tutte le direzioni): come ${a.msun >= 0.01 ? num(a.msun, 2) : a.msun.toExponential(1).replace(".", ",")} volte la massa del Sole trasformata in luce.`;
   if (a.lento > 1.05) testo += ` Qui il tempo scorre ${Math.round(a.lento)} volte più veloce.`;
   document.getElementById("a_testo").textContent = testo;
+  document.getElementById("a_viaggio").style.display = a.z ? "inline-block" : "none";
   document.getElementById("ascolto").style.display = "block";
   disponi();
   audioEl.src = "suoni/" + a.wav;
@@ -633,10 +655,207 @@ function disegnaAscolto(ora) {
   ctx.globalCompositeOperation = "source-over";
 }
 
+// ======================================================================= viaggio verso un lampo (1.2)
+// Volo in scala vera dalla Via Lattea alla galassia del lampo: distanza comovente (ΛCDM piatto, H0 67,7, Ωm 0,31),
+// galassie procedurali distribuite uniformemente in log(distanza) dentro un cono; più lontane = più giovani e azzurre.
+const C_KM = 299792.458, H0 = 67.7, OM = 0.31;
+function Ez(z) { return Math.sqrt(OM * Math.pow(1 + z, 3) + 1 - OM); }
+function distComovente(z) { let s = 0; const n = 600; for (let k = 0; k < n; k++) { const x = (k + 0.5) / n * z; s += 1 / Ez(x); } return C_KM / H0 * s * z / n; }   // Mpc
+function etaUniverso(z) {     // miliardi di anni, età all'epoca z
+  const a1 = 1 / (1 + z); let s = 0; const n = 800;
+  for (let k = 0; k < n; k++) { const a = (k + 0.5) / n * a1; s += Math.sqrt(a) / Math.sqrt(OM + (1 - OM) * a * a * a); }
+  return 977.8 / H0 * s * a1 / n;
+}
+const ETA_OGGI = etaUniverso(0);
+const MPC_GLY = 3.2616e-3;   // 1 Mpc = 3,26 milioni di anni luce
+let tabZ = null;             // tabella distanza -> z
+function zDaDist(D) {
+  if (!tabZ) { tabZ = []; for (let k = 0; k <= 400; k++) { const z = 12 * Math.pow(k / 400, 2); tabZ.push([distComovente(z), z]); } }
+  for (let k = 1; k < tabZ.length; k++) if (tabZ[k][0] >= D) { const [d0, z0] = tabZ[k - 1], [d1, z1] = tabZ[k]; return z0 + (z1 - z0) * (D - d0) / Math.max(1e-9, d1 - d0); }
+  return 12;
+}
+const vcv = document.getElementById("viaggio"), vctx = vcv.getContext("2d");
+let viaggio = null;
+function spriteGalassia(tipo, col, seme) {
+  const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
+  let r = seme; const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
+  g.translate(32, 32);
+  const nucleo = g.createRadialGradient(0, 0, 0, 0, 0, tipo === 1 ? 30 : 12);
+  nucleo.addColorStop(0, "rgba(255,250,235,1)"); nucleo.addColorStop(0.35, `rgba(${col},0.7)`); nucleo.addColorStop(1, `rgba(${col},0)`);
+  g.fillStyle = nucleo; g.beginPath(); g.arc(0, 0, 31, 0, 6.2832); g.fill();
+  if (tipo === 0) {        // spirale
+    for (let b = 0; b < 2; b++) for (let k = 0; k < 140; k++) {
+      const t = k / 140 * 9, rr = 3 + t * 3, a = t + b * Math.PI + (rnd() - 0.5) * 0.4;
+      g.fillStyle = `rgba(${col},${0.5 * (1 - k / 140)})`; g.beginPath(); g.arc(Math.cos(a) * rr, Math.sin(a) * rr * 0.9, 1.6 + rnd() * 1.5, 0, 6.2832); g.fill();
+    }
+  } else if (tipo === 2) { // irregolare
+    for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(${col},${0.25 + rnd() * 0.4})`; g.beginPath(); g.arc((rnd() - 0.5) * 34, (rnd() - 0.5) * 26, 1.5 + rnd() * 3.5, 0, 6.2832); g.fill(); }
+  }
+  return c;
+}
+let SPRITE = null, VIALATTEA = null, STELLE_V = null;
+const COL_ETA = ["255,226,190", "235,238,255", "170,200,255"];
+function preparaSprite() {
+  if (SPRITE) return;
+  SPRITE = [];
+  const colori = [["255,214,170", "255,236,200", "220,230,255"], ["255,226,190", "230,236,255", "180,205,255"], ["170,200,255", "150,190,255", "190,215,255"]];
+  for (let eta = 0; eta < 3; eta++) for (let t = 0; t < 3; t++) for (let k = 0; k < 2; k++) SPRITE.push({ eta, tipo: t, c: spriteGalassia(t, colori[eta][t], 17 + eta * 31 + t * 7 + k * 101) });
+  // la Via Lattea, vista da sopra
+  const c = document.createElement("canvas"); c.width = c.height = 512; const g = c.getContext("2d"); g.translate(256, 256);
+  let r = 7; const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
+  const alone = g.createRadialGradient(0, 0, 0, 0, 0, 250); alone.addColorStop(0, "rgba(255,236,200,0.9)"); alone.addColorStop(0.12, "rgba(255,214,160,0.5)"); alone.addColorStop(0.5, "rgba(150,170,255,0.12)"); alone.addColorStop(1, "rgba(120,140,255,0)");
+  g.fillStyle = alone; g.beginPath(); g.arc(0, 0, 250, 0, 6.2832); g.fill();
+  for (let b = 0; b < 4; b++) for (let k = 0; k < 900; k++) {
+    const t = rnd() * 3.2, rr = 30 + t * 62, a = t * 1.25 + b * Math.PI / 2 + (rnd() - 0.5) * 0.5;
+    const rosa = rnd() < 0.08;
+    g.fillStyle = rosa ? "rgba(255,140,180,0.6)" : `rgba(${190 + rnd() * 50 | 0},${205 + rnd() * 40 | 0},255,${0.25 + rnd() * 0.4})`;
+    g.beginPath(); g.arc(Math.cos(a) * rr + (rnd() - 0.5) * 10, Math.sin(a) * rr + (rnd() - 0.5) * 10, 0.8 + rnd() * 1.6, 0, 6.2832); g.fill();
+  }
+  g.fillStyle = "#fde68a"; g.beginPath(); g.arc(Math.cos(2.1) * 170, Math.sin(2.1) * 170, 3, 0, 6.2832); g.fill();   // il Sole
+  VIALATTEA = c;
+}
+function viaggioVersoLampo(i) {
+  const e = EV[i];
+  if (!(e[5] > 0)) return;
+  preparaSprite();
+  fermaAscolto();
+  const z = e[5], D = distComovente(z);
+  let r = (i * 7919 + 1) % 2147483647; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  const gal = [];
+  const N = 5000, d0 = 0.08, d1 = D * 1.15;
+  for (let k = 0; k < N; k++) {
+    const zg = Math.exp(Math.log(d0) + rnd() * (Math.log(d1) - Math.log(d0)));
+    const raggio = 0.42 * Math.sqrt(rnd()) + 0.04, ang = rnd() * 6.2832;
+    const zz = zDaDist(zg);
+    const eta = zz < 0.4 ? 0 : zz < 1.5 ? 1 : 2;
+    const tipi = SPRITE.filter(sp => sp.eta === eta);
+    gal.push({ zg, ux: Math.cos(ang) * raggio, uy: Math.sin(ang) * raggio * 0.75, R: (0.012 + 0.025 * rnd()) / (1 + 0.6 * zz) * Math.pow(Math.max(1, zg / 1.5), 0.92), sc: Math.max(1, zg / 1.5), sp: tipi[(rnd() * tipi.length) | 0], rot: rnd() * 6.2832, col: COL_ETA[eta] });
+  }
+  const famoso = FAMOSI["GRB" + e[6]];
+  viaggio = { i, z, D, gal, t: 0, durata: 26, pausa: false, arrivato: false, flash: 0, famoso, nome: famoso ? famoso.nome : "GRB " + e[6].slice(0, 6),
+              ospite: { R: 0.022, sp: SPRITE[0], rot: 0.7 } };
+  document.body.classList.add("in-viaggio");
+  for (const id of ["viaggio", "v_hud", "v_comandi"]) document.getElementById(id).style.display = id === "viaggio" ? "block" : id === "v_comandi" ? "flex" : "block";
+  document.getElementById("v_arrivo").style.display = "none";
+  document.getElementById("v_nome").textContent = "Viaggio verso " + viaggio.nome;
+  document.getElementById("v_pausa").textContent = "Pausa";
+  disponiViaggio();
+}
+function esciViaggio() {
+  viaggio = null; audioEl.pause();
+  document.body.classList.remove("in-viaggio");
+  for (const id of ["viaggio", "v_hud", "v_comandi", "v_arrivo"]) document.getElementById(id).style.display = "none";
+  disponi();
+}
+function disponiViaggio() {
+  if (!viaggio) return;
+  vcv.width = W; vcv.height = H;
+  const hud = document.getElementById("v_hud"), arr = document.getElementById("v_arrivo"), com = document.getElementById("v_comandi");
+  const stretto = innerWidth < 1300 || innerHeight < 700;
+  hud.classList.toggle("stretto", stretto); arr.classList.toggle("stretto", stretto);
+  hud.style.width = (innerWidth < 1200 ? 290 : 360) + "px"; arr.style.width = (innerWidth < 1200 ? 300 : 380) + "px";
+  const ctop = com.getBoundingClientRect().top;
+  arr.style.bottom = (innerHeight - ctop + 12) + "px";
+  hud.style.maxHeight = (ctop - 30) + "px";
+}
+function fmtGly(mpc) { const g = mpc * MPC_GLY; return g < 1 ? `${Math.round(g * 1000)} milioni di anni luce` : `${num(g, 2)} miliardi di anni luce`; }
+function fmtAnni(g) { return g < 1 ? `${Math.max(1, Math.round(g * 1000))} milioni di anni fa` : `${num(g, 2)} miliardi di anni fa`; }
+function disegnaViaggio(dt, ora) {
+  const v = viaggio, w = W, h = H;
+  if (!v.pausa && !v.arrivato) v.t = Math.min(v.durata, v.t + dt);
+  const s = v.t / v.durata, e = s * s * (3 - 2 * s);
+  const fine = Math.max(v.D - 0.09, 0.02), inizio = -0.06;
+  const dist = inizio + (Math.exp(Math.log(0.02) + (Math.log(fine - inizio + 0.02) - Math.log(0.02)) * e) - 0.02);
+  const F = Math.min(w, h) * 0.9, cx = w / 2, cy = h * 0.5;
+  vctx.fillStyle = "#02030a"; vctx.fillRect(0, 0, w, h);
+  // stelle lontane fisse (sfondo)
+  if (!STELLE_V) { let r = 12345; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647; STELLE_V = []; for (let k = 0; k < 260; k++) STELLE_V.push([rnd(), rnd(), 0.2 + 0.5 * rnd()]); }
+  for (const [sx, sy, sa] of STELLE_V) { vctx.fillStyle = `rgba(255,255,255,${sa})`; vctx.fillRect(sx * w, sy * h, DPR, DPR); }
+  vctx.globalCompositeOperation = "lighter";
+  // la Via Lattea (a distanza 0, la si attraversa all'inizio)
+  const dzMW = 0 - dist;
+  if (dzMW > 0.002) {
+    const sz = 0.05 / dzMW * F;
+    vctx.globalAlpha = Math.min(1, 0.4 + sz / 300);
+    vctx.save(); vctx.translate(cx, cy); vctx.scale(1, 0.55); vctx.rotate(-0.4);
+    vctx.drawImage(VIALATTEA, -sz, -sz, 2 * sz, 2 * sz); vctx.restore();
+  }
+  // le galassie
+  for (const g of v.gal) {
+    const dz = g.zg - dist;
+    if (dz <= 0.004) continue;
+    const x = cx + g.ux * g.zg / dz * F, y = cy + g.uy * g.zg / dz * F;
+    let sz = g.R / dz * F;
+    if (x < -sz - 2 || x > w + sz + 2 || y < -sz - 2 || y > h + sz + 2) continue;
+    if (sz < 1.2 * DPR) {           // troppo lontana per vederne la forma: un puntino (luce totale ~ superficie)
+      const a = Math.min(0.9, 0.12 + sz / (1.2 * DPR)) * Math.min(1, dz / (0.03 * g.sc));
+      if (a < 0.05) continue;
+      vctx.globalAlpha = a; vctx.fillStyle = `rgb(${g.col})`;
+      const p = Math.max(DPR, sz * 1.4); vctx.fillRect(x - p / 2, y - p / 2, p, p);
+      continue;
+    }
+    sz = Math.min(sz, 380 * DPR);
+    vctx.globalAlpha = Math.min(1, sz / 6) * Math.min(1, dz / (0.03 * g.sc));
+    vctx.save(); vctx.translate(x, y); vctx.rotate(g.rot); vctx.drawImage(g.sp.c, -sz, -sz * 0.7, 2 * sz, 1.4 * sz); vctx.restore();
+  }
+  // la galassia del lampo, al centro, sempre davanti
+  const dzO = v.D - dist;
+  const szO = Math.min(v.ospite.R / Math.max(dzO, 0.02) * F, 300 * DPR);
+  vctx.globalAlpha = Math.min(1, 0.3 + szO / 40);
+  vctx.save(); vctx.translate(cx, cy); vctx.rotate(v.ospite.rot); vctx.drawImage(v.ospite.sp.c, -szO, -szO * 0.6, 2 * szO, 1.2 * szO); vctx.restore();
+  // segnale che indica la meta
+  vctx.globalAlpha = 0.8; vctx.strokeStyle = "#fde68a"; vctx.lineWidth = 1.5 * DPR;
+  const rr = Math.max(szO * 1.3, 14 * DPR) + 4 * DPR * Math.sin(ora / 300);
+  vctx.beginPath(); vctx.arc(cx, cy, rr, 0, 6.2832); vctx.stroke();
+  // arrivo: il lampo con i due getti
+  if (s >= 1 && !v.arrivato) { v.arrivato = true; v.flash = 0; arrivo(); }
+  if (v.arrivato) {
+    v.flash += dt;
+    const f = v.flash, I = Math.exp(-f / 2.5);
+    const R = (40 + 240 * (1 - Math.exp(-f * 2))) * DPR;
+    const gr = vctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+    gr.addColorStop(0, `rgba(255,255,255,${Math.min(1, 0.4 + I)})`); gr.addColorStop(0.2, `rgba(253,186,116,${0.8 * I + 0.15})`); gr.addColorStop(1, "rgba(251,146,60,0)");
+    vctx.globalAlpha = 1; vctx.fillStyle = gr; vctx.beginPath(); vctx.arc(cx, cy, R, 0, 6.2832); vctx.fill();
+    const L = Math.min(h * 0.45, (60 + 400 * f) * DPR), aj = -1.0;
+    for (const sgn of [1, -1]) {
+      const jx = cx + sgn * Math.cos(aj) * L, jy = cy + sgn * Math.sin(aj) * L;
+      const lg = vctx.createLinearGradient(cx, cy, jx, jy); lg.addColorStop(0, `rgba(255,255,255,${0.9 * I + 0.2})`); lg.addColorStop(1, "rgba(147,197,253,0)");
+      vctx.strokeStyle = lg; vctx.lineWidth = (6 + 10 * I) * DPR; vctx.beginPath(); vctx.moveTo(cx, cy); vctx.lineTo(jx, jy); vctx.stroke();
+    }
+  }
+  vctx.globalAlpha = 1; vctx.globalCompositeOperation = "source-over";
+  // il riquadro con i numeri
+  const D = Math.max(0, dist), zq = zDaDist(D), lb = tempoLuce(zq);
+  document.getElementById("v_dist").textContent = D < 0.002 ? "dentro la Via Lattea" : fmtGly(D);
+  document.getElementById("v_tempo").textContent = lb < 0.0005 ? "adesso" : fmtAnni(lb);
+  const eta = etaUniverso(zq);
+  document.getElementById("v_eta").textContent = `Allora l'universo aveva ${num(eta, eta < 2 ? 2 : 1)} miliardi di anni (${Math.round(100 * eta / ETA_OGGI)} % dell'età di oggi)`;
+  document.getElementById("v_avanz").style.width = (100 * s).toFixed(1) + "%";
+}
+function arrivo() {
+  const v = viaggio, lb = tempoLuce(v.z), eta = etaUniverso(v.z);
+  let t = `<b>${v.nome}</b> – redshift ${num(v.z, 3)}<br>Siamo arrivati alla sua galassia, ${fmtGly(v.D)} da noi (distanza di oggi). ` +
+          `La sua luce è partita ${fmtAnni(lb)}, quando l'universo aveva ${num(eta, eta < 2 ? 2 : 1)} miliardi di anni` +
+          (lb > 4.6 ? ": il Sole e la Terra non esistevano ancora." : ".");
+  const testoF = v.famoso ? v.famoso.testo.replace(/\s*Rallentat[^.]*\./g, "") : "";
+  if (v.famoso) t += "<br>" + testoF;
+  const fusione = corto(v.i) || /stelle di neutroni/.test(testoF);
+  t += fusione ? "<br>Un lampo corto: due stelle di neutroni che si fondono." : "<br>Un lampo lungo: una stella gigante che crolla in un buco nero; i due getti puntano quasi verso di noi.";
+  const a = document.getElementById("v_arrivo"); a.innerHTML = t; a.style.display = "block";
+  disponiViaggio();
+  if (v.famoso) { audioEl.src = "suoni/" + v.famoso.wav; audioEl.currentTime = 0; audioEl.play().catch(() => {}); }
+}
+document.getElementById("v_esci").onclick = esciViaggio;
+document.getElementById("v_rifai").onclick = () => { if (viaggio) viaggioVersoLampo(viaggio.i); };
+document.getElementById("v_pausa").onclick = () => { if (!viaggio) return; viaggio.pausa = !viaggio.pausa; document.getElementById("v_pausa").textContent = viaggio.pausa ? "Riparti" : "Pausa"; };
+document.getElementById("a_viaggio").onclick = () => { if (!ascolto) return; const i = EV.findIndex(x => x[6] === ascolto.chiave.slice(2)); if (i >= 0) viaggioVersoLampo(i); };
+addEventListener("resize", disponiViaggio);
+
 // ======================================================================= ciclo principale
 let prec = performance.now();
 function ciclo(ora) {
   const dt = Math.min(0.1, (ora - prec) / 1000); prec = ora;
+  if (viaggio) { disegnaViaggio(dt, ora); requestAnimationFrame(ciclo); return; }
   if (cam.verso) {           // la telecamera gira verso il lampo che si ascolta
     let dy = cam.verso[0] - cam.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     cam.yaw += dy * Math.min(1, dt * 2.5); cam.pitch += (cam.verso[1] - cam.pitch) * Math.min(1, dt * 2.5);
@@ -670,8 +889,16 @@ function ciclo(ora) {
 
 // ======================================================================= comandi
 let trascina = false, ux = 0, uy = 0;
-cv.addEventListener("pointerdown", e => { if (vista === 1) return; trascina = true; ux = e.clientX; uy = e.clientY; cv.classList.add("trascina"); cv.setPointerCapture(e.pointerId); cam.giraAuto = false; cam.verso = null; });
-cv.addEventListener("pointerup", () => { trascina = false; cv.classList.remove("trascina"); });
+let giu = null;
+cv.addEventListener("pointerdown", e => { giu = [e.clientX, e.clientY]; if (vista === 1) return; trascina = true; ux = e.clientX; uy = e.clientY; cv.classList.add("trascina"); cv.setPointerCapture(e.pointerId); cam.giraAuto = false; cam.verso = null; });
+cv.addEventListener("pointerup", e => {
+  trascina = false; cv.classList.remove("trascina");
+  if (giu && Math.hypot(e.clientX - giu[0], e.clientY - giu[1]) < 5) {       // clic (non trascinamento) su un lampo con distanza
+    const i = lampoVicino(e.clientX * DPR, e.clientY * DPR);
+    if (i >= 0 && EV[i][5] > 0) viaggioVersoLampo(i);
+  }
+  giu = null;
+});
 cv.addEventListener("pointermove", e => {
   if (trascina) {
     cam.yaw -= (e.clientX - ux) * 0.005; cam.pitch = Math.max(-1.45, Math.min(1.45, cam.pitch + (e.clientY - uy) * 0.005));
@@ -681,6 +908,7 @@ cv.addEventListener("pointermove", e => {
 cv.addEventListener("dblclick", () => { cam.giraAuto = !cam.giraAuto; });
 cv.addEventListener("wheel", e => { e.preventDefault(); cam.dist = Math.max(1.35, Math.min(8, cam.dist * Math.exp(e.deltaY * 0.001))); }, { passive: false });
 addEventListener("keydown", e => {
+  if (viaggio) { if (e.key === "Escape") esciViaggio(); else if (e.key === " ") { document.getElementById("v_pausa").click(); e.preventDefault(); } return; }
   if (QUIETO) return;
   // regola dei programmi 3D: le frecce servono a SPOSTARSI (avanti/indietro, sinistra/destra)
   if (e.key === "ArrowUp") cam.dist = Math.max(1.35, cam.dist * 0.94);
@@ -691,6 +919,16 @@ addEventListener("keydown", e => {
   else if (e.key === "h" || e.key === "H") pannelli(!st.pannelli);
   else if (e.key === "m" || e.key === "M") cambiaVista();
 });
+function lampoVicino(x, y) {
+  let best = -1, bd = 12 * DPR;
+  for (let i = 0; i < st.indice; i++) {
+    if (!mostra(i)) continue;
+    const p = POS.subarray(i * 3, i * 3 + 3); if (!visibile(p)) continue;
+    const q = proietta(p, EV[i][1], EV[i][2]); if (!q) continue;
+    const dd = Math.hypot(q[0] - x, q[1] - y); if (dd < bd) { bd = dd; best = i; }
+  }
+  return best;
+}
 function schedaLampo(x, y, cx, cy) {
   const el = document.getElementById("scheda");
   let best = -1, bd = 12 * DPR;
@@ -706,6 +944,7 @@ function schedaLampo(x, y, cx, cy) {
   s += e[3] >= 0 ? `durata ${num(e[3], e[3] < 2 ? 2 : 1)} s (${corto(best) ? "corto" : "lungo"})<br>` : "";
   s += `fluenza ${Math.pow(10, e[4]).toExponential(1).replace(".", ",")} erg/cm²`;
   if (e[5] > 0) s += `<br>redshift ${num(e[5], 3)}: luce partita ${luceTesto(e[5])} fa`;
+  if (e[5] > 0) s += `<br><span style="color:#fde68a">Clic: viaggio verso questo lampo</span>`;
   s += `<br><span style="color:#94a3b8">RA ${num(e[1], 1)}°, Dec ${num(e[2], 1)}°</span>`;
   el.innerHTML = s;
   el.style.display = "block"; el.style.left = (cx + 16) + "px"; el.style.top = (cy + 12) + "px";
@@ -771,6 +1010,10 @@ document.getElementById("linea").onclick = e => {
   document.getElementById("fonti").innerHTML = "Dati: " + INFO.fonti.slice(0, 3).join(" · ") + `<br>Pagina creata il ${INFO.creato}.`;
 })();
 
+if (PARAM.get("viaggio")) {
+  const iv = EV.findIndex(x => x[6] === PARAM.get("viaggio"));
+  if (iv >= 0 && EV[iv][5] > 0) { ricomincia(T1); setTimeout(() => viaggioVersoLampo(iv), 300); }
+}
 if (QUIETO) { pannelli(false); for (const id of ["comandi", "linea", "info"]) document.getElementById(id).classList.add("nascosto"); st.secPerAnno = 12; }
 if (MODO === "salvaschermo") { document.body.style.cursor = "none"; cv.style.cursor = "none"; }
 if (PARAM.get("vista") === "mappa") cambiaVista();
@@ -778,7 +1021,7 @@ if (window.ResizeObserver) new ResizeObserver(disponi).observe(document.getEleme
 disponi();
 aggiornaCamera();
 requestAnimationFrame(ciclo);
-window.CIELO = { st, cam, ricomincia, avanzaFino, ascolta, fermaAscolto, cambiaVista, T0, T1, N_EV, INFO, get vista() { return vista; }, get CY() { return CY / DPR; }, disponi };   // per le prove automatiche
+window.CIELO = { st, cam, ricomincia, avanzaFino, ascolta, fermaAscolto, cambiaVista, T0, T1, N_EV, INFO, get vista() { return vista; }, get CY() { return CY / DPR; }, disponi, viaggioVersoLampo, esciViaggio, get viaggio() { return viaggio; }, distComovente, etaUniverso };   // per le prove automatiche
 </script>
 </body>
 </html>

@@ -1,7 +1,24 @@
-# Il cielo dei lampi gamma 1.1
+# Il cielo dei lampi gamma 1.2
 
 I lampi gamma registrati dal Gamma-ray Burst Monitor del telescopio spaziale Fermi dal 2008: guardarli arrivare, ascoltarli, capirli.
 © 2026 Edoardo Battistel · licenza BSD-3
+
+## Novità della 1.2 (8/12/2026)
+- **Viaggio verso un lampo**: nella pagina, un clic su un lampo con la distanza (cornice gialla), il pulsante «Viaggio verso
+  questo lampo» nel riquadro Ascolta, o «Viaggio verso il lampo» nella finestra. Si esce dalla Via Lattea e si vola in scala
+  vera (distanza comovente, ΛCDM H₀ 67,7, Ωm 0,31) fino alla galassia del lampo, fra 1600 galassie inventate che diventano
+  più giovani, piccole e azzurre con la distanza. Il riquadro dà la distanza, quanto tempo fa è partita la luce e l'età
+  dell'universo allora; all'arrivo il lampo esplode con i due getti e, per i lampi famosi, suona la sua curva di luce.
+  Esc torna al cielo; spazio = pausa. `cielo.html?viaggio=080916009` parte direttamente.
+- **Video MP4 con suono** «18 anni di lampi gamma in 2 minuti» (1280×720, 30 fotogrammi/s, H.264 + AAC): tutti i lampi
+  si accendono nell'ordine vero; ogni lampo è un rintocco su una scala pentatonica (corti acuti e brevi, lunghi gravi;
+  volume dalla fluenza), i lampi famosi un accordo e una didascalia. Serve ffmpeg.
+- **Poster A2 in inglese** (PDF per la stampa + PNG 150 dpi): il cielo con tutti i lampi, i numeri grandi, le due
+  famiglie, l'energia, i lampi famosi.
+- **Esposizione vera di Fermi**: dalla posizione del satellite (poshist) in 37 giorni campione (15 gennaio e 15 luglio di
+  ogni anno) con la Terra (raggio + 100 km di atmosfera) e l'Anomalia del Sud Atlantico. I cieli casuali dell'isotropia
+  seguono questa mappa quando ci sono almeno 8 giorni; nuova scheda «Esposizione» e pagina «exposure» nel PDF.
+  La prima volta scarica ~330 MB, poi tiene solo le mappe (`esposizione/mappa_AAMMGG.npz`).
 
 ## Novità della 1.1 (8/12/2026)
 - La pagina «Il cielo che lampeggia» si adatta alla misura vera della finestra (anche ~1380 × 670 punti, come sullo schermo
@@ -25,6 +42,9 @@ I lampi gamma registrati dal Gamma-ray Burst Monitor del telescopio spaziale Fer
     python3 lampi_gamma.py --cielo         solo la pagina animata (senza finestra)
     python3 lampi_gamma.py --salvaschermo  il cielo a tutto schermo
     python3 lampi_gamma.py --scheda        scheda PDF + PNG + CSV (senza finestra)
+    python3 lampi_gamma.py --video         video MP4 «18 anni di lampi gamma in 2 minuti»
+    python3 lampi_gamma.py --poster        poster A2 in inglese
+    python3 lampi_gamma.py --viaggio 080916009   viaggio verso un lampo
     bash crea_eseguibile_ubuntu.sh         autotest, compilazione, installazione (menu e Scrivania)
 
 I dati sono in `~/Scrivania/Astronomia/Lampi_gamma/` (catalogo, redshift, curve di luce): li prepara la prova di rete
